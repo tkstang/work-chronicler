@@ -12,7 +12,7 @@ export default defineConfig({
     // globals OFF: tests import { describe, it, expect, vi } explicitly.
     globals: false,
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tools/ci/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

@@ -36,7 +36,29 @@ entry points, exports, path aliases or the published `files` list. CI runs
 lint (oxlint), a format check (oxfmt), type checking, tests, the build and a
 publish dry-run on ready pull requests, and verifies the docs app (docs check,
 nav sync check, docs build and manifest freshness); draft pull requests skip
-CI. Tests are co-located as `src/**/*.test.ts`.
+CI. Application tests are co-located as `src/**/*.test.ts`.
+
+### Workflow helpers
+
+The jobs run TypeScript directly on Node 24. Keep helpers in `tools/ci/`
+independent of installed packages. The release job checks npm before installing
+dependencies. Run `pnpm typecheck` and `pnpm test tools/ci` to check the
+helpers and exercise their command lines with disposable stand-ins for npm,
+Git, OAT and pnpm. The full `pnpm test` includes these cases.
+
+After installing both dependency trees, run the real docs gate from the root
+with a clean, tracked manifest. It rebuilds the app and regenerates the index.
+
+```sh
+PATH="$PWD/documentation/node_modules/.bin:$PATH" \
+  DOCS_ROOT=documentation DOCS_CONTENT=documentation/docs \
+  DOCS_TOOLING=fumadocs DOCS_BUILD_SCRIPT=build \
+  DOCS_MANIFEST=documentation/index.md node tools/ci/verify-docs.ts
+```
+
+Run `actionlint` on the workflows. Version 1.7.12 reports an unknown
+`queue` key for the existing release concurrency group. Keep `queue: max`
+so new tags cannot evict a waiting release. Investigate any other diagnostics.
 
 ## Documentation
 
