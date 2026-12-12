@@ -85,19 +85,7 @@ jobs:
           DOCS_TOOLING: fumadocs
           DOCS_BUILD_SCRIPT: build
           DOCS_MANIFEST: documentation/index.md
-        shell: bash
-        run: |
-          set -euo pipefail
-          oat docs check --target-dir "$DOCS_ROOT"
-          oat docs nav sync --target-dir "$DOCS_ROOT" --check
-          if [ "$DOCS_TOOLING" != markdown ]; then
-            (cd "$DOCS_ROOT" && pnpm run "$DOCS_BUILD_SCRIPT")
-          fi
-          if [ -n "$DOCS_MANIFEST" ]; then
-            git ls-files --error-unmatch -- "$DOCS_MANIFEST"
-            oat docs generate-index --docs-dir "$DOCS_CONTENT" --output "$DOCS_MANIFEST"
-            git diff --exit-code -- "$DOCS_MANIFEST"
-          fi
+        run: node tools/ci/verify-docs.ts
 
       - name: Publish dry run
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft

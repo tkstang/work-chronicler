@@ -77,6 +77,7 @@ work-chronicler/
 │   ├── work-chronicler.js      # CLI entry point
 │   └── mcp.js                  # Direct MCP server entry point
 ├── tools/
+│   ├── ci/                     # Native TypeScript workflow helpers and tests
 │   └── git-hooks/              # Git hook management
 ├── AGENTS.md                   # This file (no CLAUDE.md)
 ├── CHANGELOG.md                # Keep a Changelog
@@ -108,7 +109,7 @@ mirrored in `vitest.config.ts`:
 - `@wc-types/*` → `src/core/types/*`
 - `@workspace/*` → `src/core/workspace/*`
 
-Tests are co-located as `src/**/<name>.test.ts`. They import the module under
+Application tests are co-located as `src/**/<name>.test.ts`. They import the module under
 test with `./` and everything else through the aliases.
 
 **Note:** Local imports should NOT use `.js` extensions - tsc-alias handles resolution. External package subpath imports (like `@modelcontextprotocol/sdk/server/mcp.js`) DO need `.js` extensions.
@@ -155,7 +156,17 @@ manifest's freshness. On PRs, CI then runs the publish dry-run against that buil
 reusing the checkout and dependencies with npm registry configuration. Main pushes
 do not run the publish dry-run. Tagged releases test the checked-out tag before
 publishing; a test failure prevents npm publication and the dependent GitHub
-Release. Local checks are unchanged.
+Release.
+
+Keep triggers, permissions, step eligibility and simple commands in YAML.
+Put workflow decisions in `tools/ci/` using Node 24 built-ins and explicit
+relative `.ts` imports. See [Writing GitHub Actions with TypeScript](obsidian://open?file=03%20-%20Areas%2FEngineering%2FConventions%2FCI%2FWriting%20GitHub%20Actions%20with%20TypeScript.md)
+or the [Foundations convention](https://github.com/tkstang/foundations/blob/main/conventions/git-ci-release.md#external-typescript-workflow-logic).
+`pnpm typecheck` includes `tsconfig.ci.json` and `pnpm test` includes the
+offline process tests. Run `pnpm test tools/ci` for a focused check.
+Use the [contributor guide](CONTRIBUTING.md#workflow-helpers) for local
+workflow verification. Never run the publish helper against a live registry
+to test it.
 
 ## Before Committing
 
@@ -320,7 +331,9 @@ Pushing a version tag triggers the `release.yml` GitHub Actions workflow, which:
 1. Runs lint, format check, type-check and tests against the checked-out tag
 2. Builds and publishes to npm via trusted publishing (GitHub OIDC with
    provenance); no npm token is stored. The tag must match the `package.json`
-   version, and an already-published version is skipped
+   version exactly. Published versions are skipped. Unpublished prereleases
+   use `next`, older stable versions use `backport` and newer stable versions
+   use `latest`. Registry lookup errors stop the job
 3. Creates a GitHub Release with auto-generated release notes
 
 ```bash

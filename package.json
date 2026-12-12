@@ -57,7 +57,7 @@
     "test:ui": "vitest --ui",
     "test:watch": "vitest",
     "type-check": "pnpm run typecheck",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ci.json"
   },
   "dependencies": {
     "@inquirer/prompts": "^8.7.0",
