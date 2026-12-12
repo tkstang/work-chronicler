@@ -47,6 +47,11 @@ function invoke(script: string, env: NodeJS.ProcessEnv, version = '1.10.0') {
 
 const view = 'repo: npm view work-chronicler versions dist-tags.latest --json';
 const publish = 'repo: npm publish --access public --provenance --tag';
+const metadata = {
+  versions: ['1.9.1', '1.8.0'],
+  'dist-tags.latest': '1.9.1',
+};
+
 function release(version: string, overrides: NodeJS.ProcessEnv = {}) {
   return invoke(
     'publish.ts',
@@ -54,10 +59,7 @@ function release(version: string, overrides: NodeJS.ProcessEnv = {}) {
       GITHUB_EVENT_NAME: 'push',
       GITHUB_REF_NAME: `v${version}`,
       GITHUB_REF: `refs/tags/v${version}`,
-      REGISTRY: JSON.stringify({
-        versions: ['1.9.1', '1.8.0'],
-        'dist-tags.latest': '1.9.1',
-      }),
+      REGISTRY: JSON.stringify(metadata),
       ...overrides,
     },
     version,
@@ -73,6 +75,12 @@ it.each([
   const result = release(version);
   expect(result.status, result.stderr).toBe(0);
   expect(result.calls).toEqual([view, `${publish} ${tag}`]);
+});
+
+it('uses the single result returned by npm 12 for dist-tag selection', () => {
+  const result = release('1.9.0', { REGISTRY: JSON.stringify([metadata]) });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.calls).toEqual([view, `${publish} backport`]);
 });
 
 it.each(['1.8.0', '1.8.0+build.7'])(
@@ -98,6 +106,7 @@ it.each([
 it.each([
   { FAIL: 'npm view' },
   { REGISTRY: 'not JSON' },
+  { REGISTRY: JSON.stringify([metadata, metadata]) },
   { REGISTRY: '{"versions":["1.0.0"]}' },
   { REGISTRY: '{"versions":["bad"],"dist-tags.latest":"bad"}' },
   { REGISTRY: '{"versions":[],"dist-tags.latest":"1.0.0"}' },

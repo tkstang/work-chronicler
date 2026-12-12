@@ -16,12 +16,21 @@ assert(
 
 // One successful registry read must establish absence. A failed lookup must
 // never be interpreted as an unpublished version or permission to move latest.
-const metadata = JSON.parse(
+let metadata: unknown = JSON.parse(
   run('npm', ['view', name, 'versions', 'dist-tags.latest', '--json'], {
     capture: true,
   }),
 );
-const versions: unknown = metadata.versions;
+// npm 11 returns the object directly. npm 12 wraps it in a results array.
+if (Array.isArray(metadata)) {
+  assert(metadata.length === 1, 'Expected exactly one npm result');
+  metadata = metadata[0];
+}
+assert(
+  metadata && typeof metadata === 'object' && 'versions' in metadata,
+  'Invalid npm metadata',
+);
+const { versions } = metadata;
 assert(
   Array.isArray(versions) && versions.every((v) => typeof v === 'string'),
   'Invalid npm versions',
@@ -29,7 +38,8 @@ assert(
 if (versions.includes(candidate.registryVersion)) {
   console.log(`${name}@${version} is already on npm, skipping publish`);
 } else {
-  const latest: unknown = metadata['dist-tags.latest'];
+  const latest =
+    'dist-tags.latest' in metadata ? metadata['dist-tags.latest'] : undefined;
   assert(
     typeof latest === 'string' && versions.includes(latest),
     'Missing current latest in npm versions',
