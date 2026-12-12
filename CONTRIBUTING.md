@@ -56,9 +56,10 @@ PATH="$PWD/documentation/node_modules/.bin:$PATH" \
   DOCS_MANIFEST=documentation/index.md node tools/ci/verify-docs.ts
 ```
 
-Run `actionlint` on the workflows. Version 1.7.12 reports an unknown
-`queue` key for the existing release concurrency group. Keep `queue: max`
-so new tags cannot evict a waiting release. Investigate any other diagnostics.
+Run `actionlint` from the repository root. The release workflow keeps
+`queue: max` so new tags cannot evict a waiting release. Remove the
+release-only exception in `.github/actionlint.yaml` once actionlint
+recognizes that key.
 
 ## Documentation
 
