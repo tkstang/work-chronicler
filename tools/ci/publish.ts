@@ -11,7 +11,7 @@ assert(
   process.env.GITHUB_EVENT_NAME === 'push' &&
     process.env.GITHUB_REF === `refs/tags/v${version}` &&
     process.env.GITHUB_REF_NAME === `v${version}`,
-  'Expected a tag push matching the package.json version',
+  `Expected a tag push for v${version} from package.json, received ${process.env.GITHUB_EVENT_NAME} on ${JSON.stringify(process.env.GITHUB_REF_NAME)}`,
 );
 
 // One successful registry read must establish absence. A failed lookup must
@@ -30,11 +30,11 @@ if (versions.includes(candidate.registryVersion)) {
   console.log(`${name}@${version} is already on npm, skipping publish`);
 } else {
   const latest: unknown = metadata['dist-tags.latest'];
-  const current = parseVersion(latest);
   assert(
     typeof latest === 'string' && versions.includes(latest),
     'Missing current latest in npm versions',
   );
+  const current = parseVersion(latest);
   const tag = candidate.prerelease
     ? 'next'
     : compare(candidate, current) < 0
