@@ -63,8 +63,9 @@ swap, the previous subset stays exactly as it was and `filter` exits with an
 error. If the new subset cannot be put in place and the previous one cannot
 be put back either, `filter` says so (not that the subset is unchanged) and
 the next `filter` restores it. Once the new subset is in place, a failure to
-tidy up what earlier runs left is only a warning. The subset always has `pull-requests/`, `jira/`, `pr-reviews/` and
-`messages/`, even when empty.
+tidy up what earlier runs left is only a warning. The subset always has
+`pull-requests/`, `jira/`, `pr-reviews/`, `messages/` and `documents/`, even
+when empty.
 
 The subset is in use whenever `filtered/` exists, even when nothing matched.
 `analyze` (unless `--full`) asks "Filtered data found. Analyze filtered data
@@ -72,9 +73,11 @@ instead of full?" (default yes): yes analyzes the subset, no analyzes the full
 work log. The MCP server reads the subset and never falls back to the full work
 log, and `status` shows the filters and counts. Run
 `filter --clear` to go back to the full work log. A subset made before you
-first fetched reviews or imported messages lacks that directory: `status`
-says so, and `search_pr_reviews` and `search_messages` return no results with
-a note, instead of reading the full work log. Re-run `filter` to add them.
+first fetched reviews, imported messages or imported Google Docs lacks that
+directory: `status` says so, and `search_pr_reviews`, `search_messages` and
+`search_documents` return no results with a note, instead of reading the full
+work log; `get_stats` and `get_linked_work` add the same note for messages and
+Docs. Re-run `filter` to add them.
 
 `filter` and `filter --clear` run under the work-log lock they share with
 `import` (`.import-lock` and `.filter-lock`; see [All or nothing](import.md#all-or-nothing)):
