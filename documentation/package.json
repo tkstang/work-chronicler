@@ -16,18 +16,18 @@
     "docs:format:check": "oxfmt --check 'docs/**/*.md'"
   },
   "dependencies": {
-    "@open-agent-toolkit/docs-config": "^0.3.46",
-    "@open-agent-toolkit/docs-theme": "^0.3.46",
-    "@open-agent-toolkit/docs-transforms": "^0.3.46",
-    "fumadocs-core": "^16.6.13",
-    "fumadocs-mdx": "^14.2.9",
-    "fumadocs-ui": "^16.6.13",
+    "@open-agent-toolkit/docs-config": "^0.3.68",
+    "@open-agent-toolkit/docs-theme": "^0.3.68",
+    "@open-agent-toolkit/docs-transforms": "^0.3.68",
+    "fumadocs-core": "^16.20.6",
+    "fumadocs-mdx": "^14.3.2",
+    "fumadocs-ui": "^16.20.6",
     "next": "^16.1.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@open-agent-toolkit/cli": "^0.3.46",
+    "@open-agent-toolkit/cli": "^0.3.68",
     "@tailwindcss/postcss": "^4.2.1",
     "@types/mdx": "^2.0.13",
     "@types/node": "^22.10.0",
