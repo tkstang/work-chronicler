@@ -60,11 +60,12 @@ through a link to another one.
 Imported records are never read while `.import-transaction/` exists, that is
 while an import is storing a batch or after one was interrupted, so no
 reader sees part of a batch. MCP tools that read them (`search_messages`,
-`search_documents`, `get_linked_work` and `get_stats`, with or without a date range) return no
-results with an `error` and a `note` saying why, while the PR and ticket tools still answer;
-`analyze` stops with an error; `status` says messages are not counted;
-`link` links PRs and tickets and warns that mentions were not checked. Run
-`import` again (an empty directory will do) to finish an interrupted import.
+`search_documents`, `get_linked_work` and `get_stats`, with or without a date
+range) return no results with an `error` and a `note` saying why, while the PR
+and ticket tools still answer; `analyze` stops with an error; `status` says
+imported messages and Google Docs are not counted; `link` links PRs and tickets
+and warns that mentions were not checked. Run `import` again (an empty
+directory will do) to finish an interrupted import.
 A read during which an import stored a whole batch is done again (up to three
 times, then refused with "try again"). Telling that a batch was stored relies
 on the record directories' timestamps changing, so a filesystem with coarse

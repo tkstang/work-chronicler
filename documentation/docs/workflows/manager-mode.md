@@ -418,6 +418,7 @@ Manager mode uses a specialized directory structure:
         │   │   │   ├── stats.json
         │   │   │   ├── projects.json
         │   │   │   └── timeline.json
+        │   │   ├── outputs/             # Generated review packets, highlights and peer reviews
         │   │   ├── performance-reviews/  # Optional: Past reviews
         │   │   │   └── 2025-q4-review.md
         │   │   ├── peer-reviews/         # Optional: Peer feedback
