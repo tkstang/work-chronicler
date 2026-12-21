@@ -4,8 +4,13 @@ import {
   getFilteredSubsetState,
   type SubsetRecordDirectory,
 } from '@core/index';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type {
+  CallToolResult,
+  ToolAnnotations,
+} from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
+
+import { ToolError } from './errors';
 
 /**
  * Returned with imported records: their text is evidence of what someone
@@ -62,6 +67,8 @@ export interface ToolContext {
  */
 export interface McpTool<Shape extends z.ZodRawShape> {
   name: string;
+  /** Short human-readable name clients show, such as on an approval prompt */
+  title: string;
   description: string;
   inputSchema: Shape;
   handler: (
@@ -69,6 +76,18 @@ export interface McpTool<Shape extends z.ZodRawShape> {
     context: ToolContext,
   ) => Promise<CallToolResult>;
 }
+
+/**
+ * The hints every tool carries: each one only reads the local work log, so
+ * repeating a call changes nothing and nothing outside the operator's own
+ * files is touched. Advisory only; the server never writes.
+ */
+export const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const satisfies ToolAnnotations;
 
 /**
  * Define a tool with its input type inferred from the schema.
@@ -99,7 +118,8 @@ export function jsonResult(value: unknown): CallToolResult {
 export function parseAndValidateDate(dateStr: string, fieldName: string): Date {
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) {
-    throw new Error(
+    throw new ToolError(
+      'input-invalid',
       `Invalid ${fieldName} date format: "${dateStr}". Use ISO format (YYYY-MM-DD).`,
     );
   }
@@ -120,12 +140,14 @@ export function parseUntilDate(dateStr: string, fieldName: string): Date {
   const day = parseUtcDay(text, 'end');
   if (day instanceof Date) return day;
   if (day !== null) {
-    throw new Error(
+    throw new ToolError(
+      'input-invalid',
       `Invalid ${fieldName} date: "${dateStr}" is not a calendar date. Use YYYY-MM-DD.`,
     );
   }
   if (!/\d:\d/.test(text)) {
-    throw new Error(
+    throw new ToolError(
+      'input-invalid',
       `Invalid ${fieldName} date format: "${dateStr}". Use a date (YYYY-MM-DD, the whole UTC day) or an ISO timestamp.`,
     );
   }

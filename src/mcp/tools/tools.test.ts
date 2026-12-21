@@ -347,6 +347,8 @@ describe('get_linked_work', () => {
 
     it('does not suffix-match a URL that is not in the work log', async () => {
       expect(await lookUp('https://github.com/acme/other/pull/23')).toEqual({
+        ok: false,
+        code: 'not-found',
         error: 'PR not found',
       });
     });
@@ -354,6 +356,7 @@ describe('get_linked_work', () => {
     it('asks for the full URL when bare digits match several PRs', async () => {
       writePRs(ctx.outputDir, [pr({ prNumber: 23, repository: 'acme/api' })]);
       const out = await lookUp('23');
+      expect(out.code).toBe('ambiguous-pr');
       expect(out.error).toBe(
         'PR number 23 matches several PRs; pass the full URL',
       );
@@ -365,12 +368,16 @@ describe('get_linked_work', () => {
   });
 
   it('reports missing input and unknown records', async () => {
-    expect(parse(await getLinkedWorkTool.handler({}, ctx))).toEqual({
+    const missing = await getLinkedWorkTool.handler({}, ctx);
+    expect(missing.isError).toBe(true);
+    expect(parse(missing)).toEqual({
+      ok: false,
+      code: 'input-invalid',
       error: 'Either prUrl or ticketKey must be provided',
     });
     expect(
       parse(await getLinkedWorkTool.handler({ ticketKey: 'NOPE-1' }, ctx)),
-    ).toEqual({ error: 'Ticket not found' });
+    ).toEqual({ ok: false, code: 'not-found', error: 'Ticket not found' });
     expect(
       parse(
         await getLinkedWorkTool.handler(
@@ -378,7 +385,7 @@ describe('get_linked_work', () => {
           ctx,
         ),
       ),
-    ).toEqual({ error: 'PR not found' });
+    ).toEqual({ ok: false, code: 'not-found', error: 'PR not found' });
   });
 });
 
@@ -484,7 +491,11 @@ describe('get_projects', () => {
   });
 
   it('explains how to generate a missing projects file', async () => {
-    expect(parse(await getProjectsTool.handler({}, ctx))).toEqual({
+    const result = await getProjectsTool.handler({}, ctx);
+    expect(result.isError).toBe(true);
+    expect(parse(result)).toEqual({
+      ok: false,
+      code: 'analysis-missing',
       error:
         'projects.json not found. Run `work-chronicler analyze --projects` first.',
     });
@@ -540,7 +551,11 @@ describe('get_timeline', () => {
   });
 
   it('explains how to generate a missing timeline file', async () => {
-    expect(parse(await getTimelineTool.handler({}, ctx))).toEqual({
+    const result = await getTimelineTool.handler({}, ctx);
+    expect(result.isError).toBe(true);
+    expect(parse(result)).toEqual({
+      ok: false,
+      code: 'analysis-missing',
       error:
         'timeline.json not found. Run `work-chronicler analyze --timeline` first.',
     });

@@ -3,10 +3,12 @@ import * as fs from 'node:fs/promises';
 import { getAnalysisFilePath, type ProjectGrouping } from '@core/index';
 import { z } from 'zod';
 
+import { errorResult } from './errors';
 import { defineTool, jsonResult, PR_TICKET_COVERAGE } from './types';
 
 export const getProjectsTool = defineTool({
   name: 'get_projects',
+  title: 'Get detected projects',
   description:
     'Get detected project groupings that cluster related authored PRs and tickets (PR reviews given, imported messages and imported Google Docs are not included)',
   inputSchema: {
@@ -39,10 +41,10 @@ export const getProjectsTool = defineTool({
         coverage: PR_TICKET_COVERAGE,
       });
     } catch {
-      return jsonResult({
-        error:
-          'projects.json not found. Run `work-chronicler analyze --projects` first.',
-      });
+      return errorResult(
+        'analysis-missing',
+        'projects.json not found. Run `work-chronicler analyze --projects` first.',
+      );
     }
   },
 });

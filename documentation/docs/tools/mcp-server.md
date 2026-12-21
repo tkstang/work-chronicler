@@ -24,16 +24,17 @@ call, so a `filter` or `filter --clear` run while the client is connected
 takes effect on the next call without a restart. It never falls back to the
 full work log while a subset is selected; run `work-chronicler filter --clear`
 to use the full work log. While a `filter` run is replacing the subset, or
-after one was interrupted mid-swap, every tool returns no results: an `error`
-saying the subset is unavailable and a `note` saying what to do (wait, or run
-`filter` again). A call during which the selection changed is reported the
-same way; call the tool again.
+after one was interrupted mid-swap, every tool returns no results: an error
+(`subset-unavailable`) saying the subset is unavailable, with a `note` saying
+what to do (wait, or run `filter` again). A call during which the selection
+changed is reported the same way with the code `subset-changed`; call the
+tool again.
 
 Tools that read imported records (`search_messages`, `search_documents`,
 `get_linked_work` and `get_stats`) return no results while an import is
 storing a batch in the full work log, or after one was interrupted: an
-`error` saying imported records are unavailable and a `note` saying what to
-do (wait, or run `work-chronicler import` with an empty directory to finish
+error (`import-unavailable`) saying imported records are unavailable, with a
+`note` saying what to do (wait, or run `work-chronicler import` with an empty directory to finish
 it). They never return part of a batch. The PR and ticket tools still answer.
 
 ## Client configuration
@@ -90,6 +91,12 @@ The server looks for a config in this order:
 4. The current directory, then `~/.config/work-chronicler/`.
 
 ## Tools
+
+Every tool is marked read-only for clients (`readOnlyHint: true`,
+`destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+and has a `title`. Each refuses an argument its schema does not list. The
+server also sends short instructions at initialization: which tool covers
+which kind of record, how to page, and how errors look.
 
 | Tool                | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -174,10 +181,36 @@ large import never produces one huge response. Both use the same contract:
   you start again without a cursor. A cursor is bound to the tool that
   issued it and to the filters it was issued for (the page size may
   change): one from another tool, one passed with other filters, or a
-  malformed one is refused with an error.
+  malformed one is refused with the code `cursor-invalid`.
 - **Counts.** `total` is the number of results matching the filters across
   all pages (the same on every page of an unchanged work log); `returned` is
   the number on this page.
+
+### Errors
+
+A failed call returns a result with `isError: true` whose text is JSON:
+`{ "ok": false, "code": "<code>", "error": "<message>" }`, plus `note` or
+`matches` where they apply. Branch on `code`; the message may change.
+
+| Code                 | Meaning                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `input-invalid`      | Arguments the tool does not accept: an unknown key, a wrong type, an unreadable date, or `get_linked_work` with neither input. |
+| `cursor-invalid`     | A `cursor` that is malformed, came from another tool, or was issued for other filters. Start again without one.                |
+| `unknown-tool`       | A tool name the server does not list.                                                                                          |
+| `not-found`          | `get_linked_work` found no such PR or ticket.                                                                                  |
+| `ambiguous-pr`       | A bare PR number matches several PRs; `matches` lists their URLs. Pass the full URL.                                           |
+| `analysis-missing`   | `get_projects` or `get_timeline` found no analysis file. Run `work-chronicler analyze`.                                        |
+| `subset-unavailable` | The filtered subset is being replaced or was left mid-swap (see [Before you start](#before-you-start)).                        |
+| `subset-changed`     | The subset changed during the call. Call the tool again.                                                                       |
+| `import-unavailable` | An import is storing a batch or needs recovery (see [Before you start](#before-you-start)).                                    |
+| `internal-error`     | Anything else. The detail is on the server's stderr, never in the result.                                                      |
+
+### Logging
+
+The server writes one JSON line to stderr per tool call, such as
+`{"event":"tool_call","tool":"search_prs","ok":true,"durationMs":4}`, with
+`errorCode` when the call failed. It never logs arguments or results.
+Clients usually keep a server's stderr in their MCP logs.
 
 Example prompts once connected:
 

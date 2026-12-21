@@ -273,6 +273,7 @@ describe('one MCP server while the filtered subset changes', () => {
       // imported records are not read; PR tools still answer
       mkdirSync(join(workLog, '.import-transaction'));
       const importing = await call('search_messages');
+      expect(importing.code).toBe('import-unavailable');
       expect(importing.error).toContain(
         'Imported records are unavailable while an import is storing a batch or needs recovery',
       );
@@ -309,6 +310,7 @@ describe('one MCP server while the filtered subset changes', () => {
       );
       for (const tool of ['search_messages', 'search_prs', 'get_stats']) {
         const out = await call(tool);
+        expect(out.code).toBe('subset-unavailable');
         expect(out.error).toContain('filtered subset is unavailable');
         expect(out.note).toContain('was interrupted while replacing');
         expect(out.results).toBeUndefined();
@@ -395,6 +397,7 @@ describe('one MCP server while the filtered subset changes', () => {
       const out = text(await pending);
 
       expect(handler).toHaveBeenCalledTimes(1);
+      expect(out.code).toBe('subset-changed');
       expect(out.error).toContain('filtered subset is unavailable');
       expect(out.note).toContain('changed while this call was reading it');
       expect(out.results).toBeUndefined();

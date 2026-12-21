@@ -7,6 +7,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
+import { errorResult } from './errors';
 import { defineTool, jsonResult, TIMELINE_COVERAGE } from './types';
 
 interface TimelineFile {
@@ -21,6 +22,7 @@ interface TimelineFile {
 
 export const getTimelineTool = defineTool({
   name: 'get_timeline',
+  title: 'Get work timeline',
   description:
     'Get chronological timeline of authored PRs and tickets grouped by week or month, with imported Google Docs the subject owns listed apart by modified time (PR reviews given and imported messages are not included)',
   inputSchema: {
@@ -76,10 +78,10 @@ export const getTimelineTool = defineTool({
         coverage: TIMELINE_COVERAGE,
       });
     } catch {
-      return jsonResult({
-        error:
-          'timeline.json not found. Run `work-chronicler analyze --timeline` first.',
-      });
+      return errorResult(
+        'analysis-missing',
+        'timeline.json not found. Run `work-chronicler analyze --timeline` first.',
+      );
     }
   },
 });

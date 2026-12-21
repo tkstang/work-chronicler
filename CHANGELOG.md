@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The MCP server marks every tool read-only (`readOnlyHint`,
+  `destructiveHint`, `idempotentHint` and `openWorldHint` set, plus a
+  `title`), and sends short server instructions. `search_messages` and
+  `search_documents` have shorter descriptions; the guidance they dropped
+  is in the instructions.
+- MCP tool errors now have `isError: true` and a closed `code` beside the
+  existing `error` message, such as `not-found`, `analysis-missing`,
+  `subset-unavailable` or `import-unavailable`. An unexpected failure
+  returns `internal-error` with its detail on the server's stderr, not in
+  the result.
+- MCP tools refuse an unknown argument with `input-invalid` instead of
+  ignoring it, so a misspelled filter (`limt`) no longer returns
+  unfiltered results.
+- The MCP server writes one JSON line per tool call to stderr: the tool,
+  whether it succeeded, its error code and its duration, never arguments
+  or results.
+
 ### Fixed
 
 - `fetch github --cache` now discovers missing PRs even when other stored PRs

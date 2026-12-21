@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import type { ResolvedMentions } from '@core/index';
 
+import { ToolError } from './errors';
+
 /**
  * Cursors for paged search tools (see the pagination contract in
  * `./search-messages`). A cursor is a position in a tool's result order,
@@ -190,17 +192,20 @@ export function decodeCursor(
     !Number.isFinite(value[2]) ||
     typeof value[3] !== 'string'
   ) {
-    throw new Error(
+    throw new ToolError(
+      'cursor-invalid',
       `Invalid cursor: pass the nextCursor of an earlier ${tool} result, or no cursor for the first page.`,
     );
   }
   if (value[0] !== tool) {
-    throw new Error(
+    throw new ToolError(
+      'cursor-invalid',
       `Invalid cursor: it came from another tool, not ${tool}. Pass a nextCursor that ${tool} returned, or no cursor for the first page.`,
     );
   }
   if (value[1] !== filtersHash(filters)) {
-    throw new Error(
+    throw new ToolError(
+      'cursor-invalid',
       `Invalid cursor: it was issued for other filters. Pass the same filters as the call that returned it, or no cursor to start again.`,
     );
   }

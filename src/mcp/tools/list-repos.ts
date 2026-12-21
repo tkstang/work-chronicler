@@ -15,6 +15,7 @@ interface RepoStats {
 
 export const listReposTool = defineTool({
   name: 'list_repos',
+  title: 'List repositories',
   description: 'List all repositories with data and their statistics',
   inputSchema: {},
   handler: async (_input, { outputDir }) => {
