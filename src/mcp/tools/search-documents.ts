@@ -18,13 +18,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import {
-  decodeCursor,
-  encodeCursor,
-  pageOf,
-  type Position,
-  withMentions,
-} from './pagination';
+import { pageInput, paged, type Position, withMentions } from './pagination';
 import {
   DOCUMENT_NOTICE,
   defineTool,
@@ -70,16 +64,7 @@ export const searchDocumentsTool = defineTool({
       .string()
       .optional()
       .describe('Only Docs that mention this PR URL (any form)'),
-    limit: z
-      .number()
-      .optional()
-      .describe('Maximum number of Docs on this page'),
-    cursor: z
-      .string()
-      .optional()
-      .describe(
-        'nextCursor from an earlier result, to get the next page (pass the same filters)',
-      ),
+    ...pageInput('Docs'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
     const notes: string[] = [];
@@ -118,9 +103,6 @@ export const searchDocumentsTool = defineTool({
       ticketKey,
       prUrl,
     ];
-    const after = input.cursor
-      ? decodeCursor(TOOL, filters, input.cursor)
-      : null;
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),
@@ -162,17 +144,8 @@ export const searchDocumentsTool = defineTool({
         return true;
       });
 
-    const page = pageOf(matches, {
-      after,
-      limit: input.limit,
-      toResult: documentResult,
-    });
-
     return jsonResult({
-      results: page.results,
-      total: page.total,
-      returned: page.results.length,
-      nextCursor: page.next ? encodeCursor(TOOL, filters, page.next) : null,
+      ...paged(TOOL, filters, input, matches, documentResult),
       notice: DOCUMENT_NOTICE,
       ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
     });

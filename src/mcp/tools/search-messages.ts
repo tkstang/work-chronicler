@@ -19,13 +19,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import {
-  decodeCursor,
-  encodeCursor,
-  pageOf,
-  type Position,
-  withMentions,
-} from './pagination';
+import { pageInput, paged, type Position, withMentions } from './pagination';
 import {
   EVIDENCE_NOTICE,
   defineTool,
@@ -99,16 +93,7 @@ export const searchMessagesTool = defineTool({
       .describe(
         'Only messages whose author was (or was not) verified as the subject',
       ),
-    limit: z
-      .number()
-      .optional()
-      .describe('Maximum number of messages on this page'),
-    cursor: z
-      .string()
-      .optional()
-      .describe(
-        'nextCursor from an earlier result, to get the next page (pass the same filters)',
-      ),
+    ...pageInput('messages'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
     const notes: string[] = [];
@@ -149,9 +134,6 @@ export const searchMessagesTool = defineTool({
       prUrl,
       input.attribution,
     ];
-    const after = input.cursor
-      ? decodeCursor(TOOL, filters, input.cursor)
-      : null;
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),
@@ -197,17 +179,8 @@ export const searchMessagesTool = defineTool({
         return true;
       });
 
-    const page = pageOf(matches, {
-      after,
-      limit: input.limit,
-      toResult: messageResult,
-    });
-
     return jsonResult({
-      results: page.results,
-      total: page.total,
-      returned: page.results.length,
-      nextCursor: page.next ? encodeCursor(TOOL, filters, page.next) : null,
+      ...paged(TOOL, filters, input, matches, messageResult),
       notice: EVIDENCE_NOTICE,
       ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
     });
