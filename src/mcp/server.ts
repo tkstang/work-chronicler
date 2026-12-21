@@ -233,6 +233,30 @@ function failure(
   return { result: errorResult(code, message, details), code };
 }
 
+/**
+ * A handler failure that is not a {@link ToolError}: an import in progress,
+ * or an unexpected exception reported by its type only.
+ */
+function unexpectedFailure(toolName: string, error: unknown): Outcome {
+  // Tools that read imported records refuse rather than read part of a
+  // batch; the others are not affected
+  if (error instanceof ImportInProgressError) {
+    return failure('import-unavailable', IMPORT_UNAVAILABLE, {
+      note: error.message,
+    });
+  }
+  // Only the exception's type is reported: its message can quote paths or
+  // record text
+  const exception = exceptionType(error);
+  return {
+    ...failure(
+      'internal-error',
+      `${toolName} failed unexpectedly (${exception}).`,
+    ),
+    exception,
+  };
+}
+
 // Report the package version to MCP clients, matching `work-chronicler --version`.
 const { version: packageVersion } = createRequire(import.meta.url)(
   '../../package.json',
@@ -313,30 +337,17 @@ function registerTool<Shape extends z.ZodRawShape>(
     if ('unavailable' in resolved) {
       return { result: resolved.unavailable, code: 'subset-unavailable' };
     }
-    let result: CallToolResult;
+    let outcome: Outcome;
     try {
-      result = await tool.handler(parsed.data, resolved.context);
+      outcome = { result: await tool.handler(parsed.data, resolved.context) };
     } catch (error) {
       if (error instanceof ToolError) {
-        return failure(error.code, error.message, error.details);
+        // Checked against the selection below, like a result: a lookup that
+        // failed in a subset being replaced is reported as subset-changed
+        outcome = failure(error.code, error.message, error.details);
+      } else {
+        return unexpectedFailure(tool.name, error);
       }
-      // Tools that read imported records refuse rather than read part of a
-      // batch; the others are not affected
-      if (error instanceof ImportInProgressError) {
-        return failure('import-unavailable', IMPORT_UNAVAILABLE, {
-          note: error.message,
-        });
-      }
-      // Only the exception's type is reported: its message can quote paths
-      // or record text
-      const exception = exceptionType(error);
-      return {
-        ...failure(
-          'internal-error',
-          `${tool.name} failed unexpectedly (${exception}).`,
-        ),
-        exception,
-      };
     }
     // A `filter` run that changed the selection during the call may have
     // left the handler reading a moving directory: report it, don't guess
@@ -349,7 +360,7 @@ function registerTool<Shape extends z.ZodRawShape>(
         note: 'The filtered subset changed while this call was reading it (a `work-chronicler filter` run finished). Call the tool again.',
       });
     }
-    return { result };
+    return outcome;
   };
   calls.set(tool.name, call);
 

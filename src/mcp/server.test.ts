@@ -30,7 +30,7 @@ import {
   loadConfig,
   writeMarkdownFile,
 } from '@core/index';
-import { searchPrsTool } from '@mcp/tools/index';
+import { getLinkedWorkTool, searchPrsTool, ToolError } from '@mcp/tools/index';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -409,6 +409,48 @@ describe('one MCP server while the filtered subset changes', () => {
       ).toBe(1);
     } finally {
       release();
+      await client.close();
+    }
+  });
+
+  it('reports a lookup that failed while the subset was replaced as subset-changed', async () => {
+    const workLog = join(root, 'work-log');
+    writePR(workLog, 1, 'PR');
+    const config = await loadConfig(join(root, 'work-chronicler.yaml'));
+    const replace = () =>
+      writeFilteredSubset({
+        outputDir: workLog,
+        config,
+        criteria: { mergedOnly: true },
+        now: new Date('2026-01-01T00:00:00Z'),
+      });
+    await replace();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The lookup fails against the first subset while a filter run swaps in
+    // another, which may hold the record
+    vi.spyOn(getLinkedWorkTool, 'handler').mockImplementation(async () => {
+      await replace();
+      throw new ToolError('not-found', 'PR not found');
+    });
+
+    const ctx = await createServer();
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    await ctx.server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    try {
+      const result = await client.callTool({
+        name: 'get_linked_work',
+        arguments: { prUrl: '1' },
+      });
+      const [content] = result.content as { type: string; text: string }[];
+      const out = JSON.parse(content?.text ?? '');
+      expect(result.isError).toBe(true);
+      expect(out.code).toBe('subset-changed');
+      expect(out.note).toContain('changed while this call was reading it');
+    } finally {
       await client.close();
     }
   });
