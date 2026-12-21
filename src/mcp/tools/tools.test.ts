@@ -41,7 +41,7 @@ import {
   searchTicketsTool,
   type ToolContext,
 } from './index';
-import { encodeCursor } from './pagination';
+import { encodeCursor, MAX_PAGE_BYTES, pageOf } from './pagination';
 import { parseUntilDate } from './types';
 
 const LONG_BODY = 'x'.repeat(600);
@@ -667,7 +667,7 @@ describe('pages of the authored-work tools', () => {
     ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
-  it('pages a ticket whose created date does not parse, last', async () => {
+  it('pages a ticket whose created date does not parse, last, and leaves it out of any date range', async () => {
     const odd = ticket({ key: 'ODD-1', createdAt: 'sometime in March' });
     writeMarkdownFile(
       getTicketFilePath(ctx.outputDir, odd.org, odd.project, odd.key),
@@ -682,6 +682,35 @@ describe('pages of the authored-work tools', () => {
       'BILL-1',
       'ODD-1',
     ]);
+    const since = parse(
+      await searchTicketsTool.handler({ since: '2025-01-01' }, ctx),
+    );
+    const until = parse(
+      await searchTicketsTool.handler({ until: '2025-12-31' }, ctx),
+    );
+    expect(since.results.map((t: { key: string }) => t.key)).toEqual([
+      'WEB-7',
+      'BILL-1',
+    ]);
+    expect(until.total).toBe(2);
+  });
+
+  it('counts the array brackets in the page size', () => {
+    // Each result serializes to 32,767 bytes: two of them plus the commas
+    // and brackets make 65,537, one byte over the limit
+    const matches = [1, 2, 3].map((n) => ({
+      position: [n, String(n)] as [number, string],
+    }));
+    const page = pageOf(matches, {
+      after: null,
+      limit: undefined,
+      toResult: () => 'x'.repeat(32_765),
+    });
+
+    expect(page.results).toHaveLength(1);
+    expect(Buffer.byteLength(JSON.stringify(page.results))).toBeLessThanOrEqual(
+      MAX_PAGE_BYTES,
+    );
   });
 
   it('pages repositories by PR count, then by name', async () => {
@@ -798,6 +827,13 @@ describe('search_pr_reviews', () => {
       'https://github.com/acme/web-app/pull/1',
     ]);
     expect(out.totals).toEqual({ reviews: 2, comments: 2 });
+  });
+
+  it('refuses a bad cursor even when it returns no results', async () => {
+    // Without a configured username the tool returns no results early
+    await expect(
+      searchPrReviewsTool.handler({ cursor: 'not-a-cursor' }, ctx),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
   it('pages reviewed PRs, counting totals across every page', async () => {

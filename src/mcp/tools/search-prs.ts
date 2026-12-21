@@ -59,8 +59,9 @@ export const searchPrsTool = defineTool({
         if (input.impact && fm.impact !== input.impact) return false;
         if (input.state && fm.state !== input.state) return false;
         const createdAt = new Date(fm.createdAt);
-        if (since && createdAt < since) return false;
-        if (until && createdAt > until) return false;
+        // Positive checks: a date that does not parse is outside any range
+        if (since && !(createdAt >= since)) return false;
+        if (until && !(createdAt <= until)) return false;
         if (
           queryLower &&
           !fm.title.toLowerCase().includes(queryLower) &&

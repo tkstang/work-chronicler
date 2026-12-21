@@ -62,7 +62,8 @@ export function pageOf<Match extends { position: Position }>(
   const maxResults =
     options.limit && options.limit > 0 ? Math.floor(options.limit) : Infinity;
   const results: unknown[] = [];
-  let bytes = 0;
+  // The array's brackets: each result below adds itself and one separator
+  let bytes = 1;
   let last: Position | null = null;
   for (const match of remaining) {
     if (results.length >= Math.max(1, maxResults)) break;

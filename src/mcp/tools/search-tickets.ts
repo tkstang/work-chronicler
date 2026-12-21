@@ -47,8 +47,9 @@ export const searchTicketsTool = defineTool({
         if (input.project && fm.project !== input.project) return false;
         if (status && !fm.status.toLowerCase().includes(status)) return false;
         const createdAt = new Date(fm.createdAt);
-        if (since && createdAt < since) return false;
-        if (until && createdAt > until) return false;
+        // Positive checks: a date that does not parse is outside any range
+        if (since && !(createdAt >= since)) return false;
+        if (until && !(createdAt <= until)) return false;
         if (
           queryLower &&
           !fm.summary.toLowerCase().includes(queryLower) &&

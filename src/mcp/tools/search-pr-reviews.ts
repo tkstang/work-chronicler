@@ -8,7 +8,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import { pageInput, paged, type Position } from './pagination';
+import { decodeCursor, pageInput, paged, type Position } from './pagination';
 import {
   defineTool,
   jsonResult,
@@ -48,6 +48,25 @@ export const searchPrReviewsTool = defineTool({
     ...pageInput('reviewed PRs'),
   },
   handler: async (input, { outputDir, fullOutputDir, githubUsername }) => {
+    const since = input.since
+      ? parseAndValidateDate(input.since, 'since')
+      : null;
+    const until = input.until
+      ? parseAndValidateDate(input.until, 'until')
+      : null;
+    const queryLower = input.query?.toLowerCase();
+    // What selects the results (not the page size): a cursor carries it
+    const filters = [
+      queryLower,
+      input.org,
+      input.repo,
+      input.state,
+      since?.getTime(),
+      until?.getTime(),
+    ];
+    // Refuse a bad cursor on every path, including the empty results below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
     // A selected subset is always used. One written before reviews were
     // fetched has no pr-reviews/: say so, with no results, rather than
     // reading the full work log behind the user's selection.
@@ -105,18 +124,10 @@ export const searchPrReviewsTool = defineTool({
       );
     }
 
-    const since = input.since
-      ? parseAndValidateDate(input.since, 'since')
-      : null;
-    const until = input.until
-      ? parseAndValidateDate(input.until, 'until')
-      : null;
     const inRange = (timestamp: string) => {
       const date = new Date(timestamp);
       return (!since || date >= since) && (!until || date <= until);
     };
-    const queryLower = input.query?.toLowerCase();
-
     const results = own
       .map(({ frontmatter: record }) => {
         // With a state, keep the comments submitted with a review in that
@@ -206,15 +217,6 @@ export const searchPrReviewsTool = defineTool({
         result.prUrl,
       ] as Position,
     }));
-    const filters = [
-      queryLower,
-      input.org,
-      input.repo,
-      input.state,
-      since?.getTime(),
-      until?.getTime(),
-    ];
-
     return jsonResult({
       ...paged(TOOL, filters, input, matches, ({ result }) => result),
       totals,
