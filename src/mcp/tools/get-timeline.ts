@@ -1,6 +1,7 @@
 import { type TimelineMonth, type TimelineWeek } from '@core/index';
 import { z } from 'zod';
 
+import { pageInput, paged, type Position } from './pagination';
 import {
   defineTool,
   jsonResult,
@@ -18,8 +19,10 @@ interface TimelineFile {
   };
 }
 
+const TOOL = 'get_timeline';
+
 export const getTimelineTool = defineTool({
-  name: 'get_timeline',
+  name: TOOL,
   title: 'Get work timeline',
   description:
     'Get chronological timeline of authored PRs and tickets grouped by week or month, with imported Google Docs the subject owns listed apart by modified time (PR reviews given and imported messages are not included)',
@@ -30,7 +33,7 @@ export const getTimelineTool = defineTool({
       .describe('Time grouping (default: week)'),
     since: z.string().optional().describe('Start date (ISO format)'),
     until: z.string().optional().describe('End date (ISO format)'),
-    limit: z.number().optional().describe('Maximum number of periods'),
+    ...pageInput('periods'),
   },
   handler: async (input, { outputDir }) => {
     const timelineData = JSON.parse(
@@ -55,25 +58,36 @@ export const getTimelineTool = defineTool({
     }
 
     // Compare period starts as strings: weeks carry weekStart (YYYY-MM-DD),
-    // months carry month (YYYY-MM).
-    if (input.since || input.until) {
-      periods = periods.filter((p) => {
-        const periodStart = 'weekStart' in p ? p.weekStart : `${p.month}-01`;
-        if (input.since && periodStart < input.since) return false;
-        if (input.until && periodStart > input.until) return false;
+    // months carry month (YYYY-MM). Oldest first: every position has the
+    // same time, so the order is by period start.
+    const matches = periods
+      .map((period) => ({
+        period,
+        start: 'weekStart' in period ? period.weekStart : `${period.month}-01`,
+      }))
+      .filter(({ start }) => {
+        if (input.since && start < input.since) return false;
+        if (input.until && start > input.until) return false;
         return true;
-      });
-    }
-
-    if (input.limit && input.limit > 0) {
-      periods = periods.slice(0, input.limit);
-    }
+      })
+      .map(({ period, start }) => ({
+        period,
+        position: [0, start] as Position,
+      }));
+    const page = paged(
+      TOOL,
+      [granularity, input.since, input.until],
+      input,
+      matches,
+      ({ period }) => period,
+    );
 
     return jsonResult({
       granularity,
-      periods,
+      periods: page.results,
       total: totalCount,
-      returned: periods.length,
+      returned: page.returned,
+      nextCursor: page.nextCursor,
       summary: timelineData.summary,
       coverage: TIMELINE_COVERAGE,
     });

@@ -1,6 +1,7 @@
 import { type ProjectGrouping } from '@core/index';
 import { z } from 'zod';
 
+import { pageInput, paged, type Position } from './pagination';
 import {
   defineTool,
   jsonResult,
@@ -8,8 +9,10 @@ import {
   PR_TICKET_COVERAGE,
 } from './types';
 
+const TOOL = 'get_projects';
+
 export const getProjectsTool = defineTool({
-  name: 'get_projects',
+  name: TOOL,
   title: 'Get detected projects',
   description:
     'Get detected project groupings that cluster related authored PRs and tickets (PR reviews given, imported messages and imported Google Docs are not included)',
@@ -18,7 +21,7 @@ export const getProjectsTool = defineTool({
       .enum(['high', 'medium', 'low'])
       .optional()
       .describe('Filter by confidence level'),
-    limit: z.number().optional().describe('Maximum number of projects'),
+    ...pageInput('projects'),
   },
   handler: async (input, { outputDir }) => {
     const projectsData = JSON.parse(
@@ -29,20 +32,30 @@ export const getProjectsTool = defineTool({
       ),
     );
 
-    let projects: ProjectGrouping[] = projectsData.projects || [];
-
-    if (input.confidence) {
-      projects = projects.filter((p) => p.confidence === input.confidence);
-    }
-
-    if (input.limit && input.limit > 0) {
-      projects = projects.slice(0, input.limit);
-    }
+    const projects: ProjectGrouping[] = projectsData.projects || [];
+    // In the file's order (most PRs first, as analyze writes it)
+    const matches = projects
+      .map((project, index) => ({
+        project,
+        position: [-index, project.projectId] as Position,
+      }))
+      .filter(
+        ({ project }) =>
+          !input.confidence || project.confidence === input.confidence,
+      );
+    const page = paged(
+      TOOL,
+      [input.confidence],
+      input,
+      matches,
+      ({ project }) => project,
+    );
 
     return jsonResult({
-      projects,
-      total: projectsData.projects?.length || 0,
-      returned: projects.length,
+      projects: page.results,
+      total: projects.length,
+      returned: page.returned,
+      nextCursor: page.nextCursor,
       summary: projectsData.summary,
       coverage: PR_TICKET_COVERAGE,
     });

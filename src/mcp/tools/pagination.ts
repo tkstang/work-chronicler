@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { ResolvedMentions } from '@core/index';
+import { z } from 'zod';
 
 import { ToolError } from './errors';
 
@@ -210,4 +211,63 @@ export function decodeCursor(
     );
   }
   return [value[2], value[3]];
+}
+
+/** A page of results with the counts and cursor every paged tool returns */
+export interface Page {
+  results: unknown[];
+  /** Matches across all pages */
+  total: number;
+  /** Results on this page */
+  returned: number;
+  /** Pass as `cursor` for the next page; null on the last page */
+  nextCursor: string | null;
+}
+
+/**
+ * One page of `matches` for a paged tool: reads the call's cursor, takes the
+ * page ({@link pageOf}) and issues the cursor for the next one.
+ *
+ * @param tool - The tool paging
+ * @param filters - The call's normalized filters (not its page size or cursor)
+ * @param input - The call's `limit` and `cursor`
+ * @param matches - Every match, each with its position in the result order
+ * @param toResult - The result shown for a match
+ * @throws {ToolError} `cursor-invalid` for a cursor {@link decodeCursor} refuses
+ */
+export function paged<Match extends { position: Position }>(
+  tool: string,
+  filters: unknown,
+  input: { limit?: number; cursor?: string },
+  matches: Match[],
+  toResult: (match: Match) => unknown,
+): Page {
+  const after = input.cursor ? decodeCursor(tool, filters, input.cursor) : null;
+  const page = pageOf(matches, { after, limit: input.limit, toResult });
+  return {
+    results: page.results,
+    total: page.total,
+    returned: page.results.length,
+    nextCursor: page.next ? encodeCursor(tool, filters, page.next) : null,
+  };
+}
+
+/**
+ * The `limit` and `cursor` inputs of a paged tool.
+ *
+ * @param noun - What one result is, plural (such as `pull requests`)
+ */
+export function pageInput(noun: string) {
+  return {
+    limit: z
+      .number()
+      .optional()
+      .describe(`Maximum number of ${noun} on this page`),
+    cursor: z
+      .string()
+      .optional()
+      .describe(
+        'nextCursor from an earlier result, to get the next page (pass the same filters)',
+      ),
+  };
 }
