@@ -96,7 +96,9 @@ Every tool is marked read-only for clients (`readOnlyHint: true`,
 `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
 and has a `title`. Each refuses an argument its schema does not list. The
 server also sends short instructions at initialization: which tool covers
-which kind of record, how to page, and how errors look.
+which kind of record, how to page, and how errors look. Every tool except
+`get_linked_work` and `get_stats` returns its results in [pages](#pages):
+call it again with `nextCursor` until that is `null`.
 
 | Tool                | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

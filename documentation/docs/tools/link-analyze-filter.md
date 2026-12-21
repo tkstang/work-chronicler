@@ -71,7 +71,9 @@ The subset is in use whenever `filtered/` exists, even when nothing matched.
 `analyze` (unless `--full`) asks "Filtered data found. Analyze filtered data
 instead of full?" (default yes): yes analyzes the subset, no analyzes the full
 work log. The MCP server reads the subset and never falls back to the full work
-log, and `status` shows the filters and counts. Run
+log, and `status` shows the filters and counts. An MCP client partway through
+[paged results](mcp-server.md#pages) when `filter` replaces the subset should
+start again without a cursor. Run
 `filter --clear` to go back to the full work log. The subset is a snapshot:
 records you fetch or import after running `filter` stay out of it until you
 run `filter` again, and a subset made by the current `filter` gives no warning

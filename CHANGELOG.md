@@ -28,11 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception messages.
 - `search_prs`, `search_tickets`, `search_pr_reviews`, `list_repos`,
   `get_projects` and `get_timeline` return pages of at most 64 KiB (or one
-  larger result), like `search_messages`: a call without `limit` returns the first page and a
-  `nextCursor` instead of every result. Pass `nextCursor` as `cursor` with
-  the same filters for the next page. `limit` now sets the page size. The
-  skills that read `search_pr_reviews` now follow the pages; if you copied
-  the skills, run `work-chronicler skills install` again to update them.
+  larger result), like `search_messages`: a call without `limit` returns
+  the first page and a `nextCursor` instead of every result. Pass
+  `nextCursor` as `cursor` with the same filters for the next page, and
+  start again without one after a `fetch`, `analyze` or `filter` run.
+  `limit` now sets the page size, and a malformed cursor fails with
+  `cursor-invalid`. The skills that read `search_pr_reviews` now follow the
+  pages; if you copied the skills, run `work-chronicler skills install`
+  again to update them.
 
 ### Fixed
 
