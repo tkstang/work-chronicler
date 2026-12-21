@@ -19,7 +19,13 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import { pageInput, paged, type Position, withMentions } from './pagination';
+import {
+  decodeCursor,
+  pageInput,
+  paged,
+  type Position,
+  withMentions,
+} from './pagination';
 import {
   EVIDENCE_NOTICE,
   defineTool,
@@ -96,25 +102,6 @@ export const searchMessagesTool = defineTool({
     ...pageInput('messages'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
-    const notes: string[] = [];
-    const fullDir = fullOutputDir ?? outputDir;
-    const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.MESSAGES);
-    if (gap) {
-      return jsonResult({
-        results: [],
-        total: 0,
-        returned: 0,
-        nextCursor: null,
-        notice: EVIDENCE_NOTICE,
-        note: gap,
-      });
-    }
-    if (!existsSync(join(fullDir, DIRECTORIES.MESSAGES))) {
-      notes.push(
-        'No messages have been imported. Skills import them with `work-chronicler import`.',
-      );
-    }
-
     const since = input.since
       ? parseAndValidateDate(input.since, 'since')
       : null;
@@ -134,6 +121,27 @@ export const searchMessagesTool = defineTool({
       prUrl,
       input.attribution,
     ];
+    // Refuse a bad cursor on every path, including the empty result below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
+    const notes: string[] = [];
+    const fullDir = fullOutputDir ?? outputDir;
+    const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.MESSAGES);
+    if (gap) {
+      return jsonResult({
+        results: [],
+        total: 0,
+        returned: 0,
+        nextCursor: null,
+        notice: EVIDENCE_NOTICE,
+        note: gap,
+      });
+    }
+    if (!existsSync(join(fullDir, DIRECTORIES.MESSAGES))) {
+      notes.push(
+        'No messages have been imported. Skills import them with `work-chronicler import`.',
+      );
+    }
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),

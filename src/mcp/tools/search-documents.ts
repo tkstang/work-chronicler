@@ -18,7 +18,13 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import { pageInput, paged, type Position, withMentions } from './pagination';
+import {
+  decodeCursor,
+  pageInput,
+  paged,
+  type Position,
+  withMentions,
+} from './pagination';
 import {
   DOCUMENT_NOTICE,
   defineTool,
@@ -67,6 +73,26 @@ export const searchDocumentsTool = defineTool({
     ...pageInput('Docs'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
+    const since = input.since
+      ? parseAndValidateDate(input.since, 'since')
+      : null;
+    const until = input.until ? parseUntilDate(input.until, 'until') : null;
+    const queryLower = input.query?.toLowerCase();
+    const ticketKey = input.ticketKey?.trim().toUpperCase();
+    const prUrl = input.prUrl
+      ? (normalizePullRequestUrl(input.prUrl) ?? input.prUrl.trim())
+      : undefined;
+    // What selects the results (not the page size): a cursor carries it
+    const filters = [
+      queryLower,
+      since?.getTime(),
+      until?.getTime(),
+      ticketKey,
+      prUrl,
+    ];
+    // Refuse a bad cursor on every path, including the empty result below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
     const notes: string[] = [];
     const fullDir = fullOutputDir ?? outputDir;
     const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.DOCUMENTS);
@@ -85,24 +111,6 @@ export const searchDocumentsTool = defineTool({
         'No Google Docs have been imported. Skills import them with `work-chronicler import`.',
       );
     }
-
-    const since = input.since
-      ? parseAndValidateDate(input.since, 'since')
-      : null;
-    const until = input.until ? parseUntilDate(input.until, 'until') : null;
-    const queryLower = input.query?.toLowerCase();
-    const ticketKey = input.ticketKey?.trim().toUpperCase();
-    const prUrl = input.prUrl
-      ? (normalizePullRequestUrl(input.prUrl) ?? input.prUrl.trim())
-      : undefined;
-    // What selects the results (not the page size): a cursor carries it
-    const filters = [
-      queryLower,
-      since?.getTime(),
-      until?.getTime(),
-      ticketKey,
-      prUrl,
-    ];
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),

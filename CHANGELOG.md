@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `search_messages` and `search_documents` refuse a malformed cursor with
+  `cursor-invalid` even when the filtered subset predates the import and
+  the result would be empty; they returned an empty page instead.
 - `fetch github --cache` now discovers missing PRs even when other stored PRs
   span the requested dates, including when a repository was just added.
 

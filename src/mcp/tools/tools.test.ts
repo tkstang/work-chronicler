@@ -1340,6 +1340,10 @@ describe('imported messages', () => {
       expect(stale.note).toContain(
         'created before messages were imported, so it has none',
       );
+      // A bad cursor is refused even though the result would be empty
+      await expect(
+        searchMessagesTool.handler({ cursor: 'not-a-cursor' }, subset),
+      ).rejects.toMatchObject({ code: 'cursor-invalid' });
 
       writeMessage(filtered, 1, {}, 'Only in the subset.');
       const current = parse(await searchMessagesTool.handler({}, subset));
@@ -1779,6 +1783,10 @@ describe('imported Google Docs', () => {
       expect(stale.note).toContain(
         'created before Google Docs were imported, so it has none',
       );
+      // A bad cursor is refused even though the result would be empty
+      await expect(
+        searchDocumentsTool.handler({ cursor: 'not-a-cursor' }, subset),
+      ).rejects.toMatchObject({ code: 'cursor-invalid' });
 
       rmSync(join(ctx.outputDir, 'documents'), { recursive: true });
       const none = parse(await searchDocumentsTool.handler({}, ctx));
