@@ -192,7 +192,10 @@ use the same contract:
   result keeps its place in the order. A fetch can move a repository in
   `list_repos` (its PR count) or a PR in `search_pr_reviews` (its latest
   review), and re-running `analyze` can reorder `get_projects`: after
-  either, start again without a cursor. A cursor is bound to the tool that
+  either, start again without a cursor. The same goes for a
+  `work-chronicler filter` run, which replaces the subset every tool reads:
+  a cursor from before it is still accepted, so restart to avoid mixing
+  results from two subsets. A cursor is bound to the tool that
   issued it and to the filters it was issued for (the page size may
   change): one from another tool, one passed with other filters, or a
   malformed one is refused with the code `cursor-invalid`.
