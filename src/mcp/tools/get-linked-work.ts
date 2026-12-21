@@ -14,7 +14,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
-import { errorResult } from './errors';
+import { ToolError } from './errors';
 import {
   DOCUMENT_NOTICE,
   defineTool,
@@ -71,7 +71,7 @@ export const getLinkedWorkTool = defineTool({
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
     if (!input.prUrl && !input.ticketKey) {
-      return errorResult(
+      throw new ToolError(
         'input-invalid',
         'Either prUrl or ticketKey must be provided',
       );
@@ -134,10 +134,10 @@ export const getLinkedWorkTool = defineTool({
 
       const [pr] = matches;
       if (!pr) {
-        return errorResult('not-found', 'PR not found');
+        throw new ToolError('not-found', 'PR not found');
       }
       if (matches.length > 1) {
-        return errorResult(
+        throw new ToolError(
           'ambiguous-pr',
           `PR number ${prUrl} matches several PRs; pass the full URL`,
           { matches: matches.map((p) => p.frontmatter.url) },
@@ -170,7 +170,7 @@ export const getLinkedWorkTool = defineTool({
       );
 
       if (!ticket) {
-        return errorResult('not-found', 'Ticket not found');
+        throw new ToolError('not-found', 'Ticket not found');
       }
 
       const linkedPRs = allPRs.filter((p) =>

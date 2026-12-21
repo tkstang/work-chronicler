@@ -27,6 +27,7 @@ import {
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToolError } from './errors';
 import {
   getLinkedWorkTool,
   getProjectsTool,
@@ -346,21 +347,19 @@ describe('get_linked_work', () => {
     });
 
     it('does not suffix-match a URL that is not in the work log', async () => {
-      expect(await lookUp('https://github.com/acme/other/pull/23')).toEqual({
-        ok: false,
-        code: 'not-found',
-        error: 'PR not found',
-      });
+      await expect(
+        lookUp('https://github.com/acme/other/pull/23'),
+      ).rejects.toMatchObject({ code: 'not-found', message: 'PR not found' });
     });
 
     it('asks for the full URL when bare digits match several PRs', async () => {
       writePRs(ctx.outputDir, [pr({ prNumber: 23, repository: 'acme/api' })]);
-      const out = await lookUp('23');
-      expect(out.code).toBe('ambiguous-pr');
-      expect(out.error).toBe(
-        'PR number 23 matches several PRs; pass the full URL',
-      );
-      expect(out.matches.sort()).toEqual([
+      const error = await lookUp('23').catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        code: 'ambiguous-pr',
+        message: 'PR number 23 matches several PRs; pass the full URL',
+      });
+      expect((error as ToolError).details.matches).toEqual([
         'https://github.com/acme/api/pull/23',
         'https://github.com/acme/web-app/pull/23',
       ]);
@@ -368,24 +367,19 @@ describe('get_linked_work', () => {
   });
 
   it('reports missing input and unknown records', async () => {
-    const missing = await getLinkedWorkTool.handler({}, ctx);
-    expect(missing.isError).toBe(true);
-    expect(parse(missing)).toEqual({
-      ok: false,
+    await expect(getLinkedWorkTool.handler({}, ctx)).rejects.toMatchObject({
       code: 'input-invalid',
-      error: 'Either prUrl or ticketKey must be provided',
+      message: 'Either prUrl or ticketKey must be provided',
     });
-    expect(
-      parse(await getLinkedWorkTool.handler({ ticketKey: 'NOPE-1' }, ctx)),
-    ).toEqual({ ok: false, code: 'not-found', error: 'Ticket not found' });
-    expect(
-      parse(
-        await getLinkedWorkTool.handler(
-          { prUrl: 'https://github.com/acme/api/pull/999' },
-          ctx,
-        ),
+    await expect(
+      getLinkedWorkTool.handler({ ticketKey: 'NOPE-1' }, ctx),
+    ).rejects.toMatchObject({ code: 'not-found', message: 'Ticket not found' });
+    await expect(
+      getLinkedWorkTool.handler(
+        { prUrl: 'https://github.com/acme/api/pull/999' },
+        ctx,
       ),
-    ).toEqual({ ok: false, code: 'not-found', error: 'PR not found' });
+    ).rejects.toMatchObject({ code: 'not-found', message: 'PR not found' });
   });
 });
 
@@ -491,14 +485,18 @@ describe('get_projects', () => {
   });
 
   it('explains how to generate a missing projects file', async () => {
-    const result = await getProjectsTool.handler({}, ctx);
-    expect(result.isError).toBe(true);
-    expect(parse(result)).toEqual({
-      ok: false,
+    await expect(getProjectsTool.handler({}, ctx)).rejects.toMatchObject({
       code: 'analysis-missing',
-      error:
+      message:
         'projects.json not found. Run `work-chronicler analyze --projects` first.',
     });
+  });
+
+  it('does not call an unreadable projects file missing', async () => {
+    writeAnalysis('projects', '{ not json');
+    const error = await getProjectsTool.handler({}, ctx).catch((e) => e);
+    expect(error).toBeInstanceOf(SyntaxError);
+    expect(error).not.toBeInstanceOf(ToolError);
   });
 });
 
@@ -551,12 +549,9 @@ describe('get_timeline', () => {
   });
 
   it('explains how to generate a missing timeline file', async () => {
-    const result = await getTimelineTool.handler({}, ctx);
-    expect(result.isError).toBe(true);
-    expect(parse(result)).toEqual({
-      ok: false,
+    await expect(getTimelineTool.handler({}, ctx)).rejects.toMatchObject({
       code: 'analysis-missing',
-      error:
+      message:
         'timeline.json not found. Run `work-chronicler analyze --timeline` first.',
     });
   });

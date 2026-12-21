@@ -24,7 +24,6 @@ import {
   searchPrReviewsTool,
   searchPrsTool,
   searchTicketsTool,
-  TOOL_ERROR_CODES,
   type ToolContext,
   ToolError,
   type ToolErrorCode,
@@ -198,6 +197,8 @@ export interface ToolCallLogLine {
   tool: string;
   ok: boolean;
   errorCode?: ToolErrorCode;
+  /** For `internal-error`: the exception's class and errno code, never its message */
+  exception?: string;
   durationMs: number;
 }
 
@@ -214,6 +215,14 @@ const logToStderr = (line: ToolCallLogLine): void => {
 interface Outcome {
   result: CallToolResult;
   code?: ToolErrorCode;
+  exception?: string;
+}
+
+/** An exception's class and errno code (`Error:EACCES`), without its message */
+function exceptionType(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === 'string' ? `${error.name}:${code}` : error.name;
 }
 
 function failure(
@@ -222,21 +231,6 @@ function failure(
   details?: Record<string, unknown>,
 ): Outcome {
   return { result: errorResult(code, message, details), code };
-}
-
-/** The code of an error envelope a handler returned itself */
-function codeOf(result: CallToolResult): ToolErrorCode {
-  const [first] = result.content;
-  try {
-    const code: unknown =
-      first?.type === 'text' ? JSON.parse(first.text).code : undefined;
-    if ((TOOL_ERROR_CODES as readonly unknown[]).includes(code)) {
-      return code as ToolErrorCode;
-    }
-  } catch {
-    // Not an envelope
-  }
-  return 'internal-error';
 }
 
 // Report the package version to MCP clients, matching `work-chronicler --version`.
@@ -289,6 +283,7 @@ export function createToolServer(
       tool: call ? request.params.name : 'unknown',
       ok: outcome.code === undefined,
       ...(outcome.code ? { errorCode: outcome.code } : {}),
+      ...(outcome.exception ? { exception: outcome.exception } : {}),
       durationMs: Math.round(performance.now() - started),
     });
     return outcome.result;
@@ -332,12 +327,16 @@ function registerTool<Shape extends z.ZodRawShape>(
           note: error.message,
         });
       }
-      // Raw exception text stays in the operator's log, out of the result
-      console.error(`[work-chronicler] ${tool.name} failed:`, error);
-      return failure(
-        'internal-error',
-        `${tool.name} failed unexpectedly. The MCP server's stderr log has the detail.`,
-      );
+      // Only the exception's type is reported: its message can quote paths
+      // or record text
+      const exception = exceptionType(error);
+      return {
+        ...failure(
+          'internal-error',
+          `${tool.name} failed unexpectedly (${exception}).`,
+        ),
+        exception,
+      };
     }
     // A `filter` run that changed the selection during the call may have
     // left the handler reading a moving directory: report it, don't guess
@@ -350,7 +349,7 @@ function registerTool<Shape extends z.ZodRawShape>(
         note: 'The filtered subset changed while this call was reading it (a `work-chronicler filter` run finished). Call the tool again.',
       });
     }
-    return result.isError ? { result, code: codeOf(result) } : { result };
+    return { result };
   };
   calls.set(tool.name, call);
 

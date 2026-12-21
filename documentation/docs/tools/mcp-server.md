@@ -192,24 +192,26 @@ A failed call returns a result with `isError: true` whose text is JSON:
 `{ "ok": false, "code": "<code>", "error": "<message>" }`, plus `note` or
 `matches` where they apply. Branch on `code`; the message may change.
 
-| Code                 | Meaning                                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `input-invalid`      | Arguments the tool does not accept: an unknown key, a wrong type, an unreadable date, or `get_linked_work` with neither input. |
-| `cursor-invalid`     | A `cursor` that is malformed, came from another tool, or was issued for other filters. Start again without one.                |
-| `unknown-tool`       | A tool name the server does not list.                                                                                          |
-| `not-found`          | `get_linked_work` found no such PR or ticket.                                                                                  |
-| `ambiguous-pr`       | A bare PR number matches several PRs; `matches` lists their URLs. Pass the full URL.                                           |
-| `analysis-missing`   | `get_projects` or `get_timeline` found no analysis file. Run `work-chronicler analyze`.                                        |
-| `subset-unavailable` | The filtered subset is being replaced or was left mid-swap (see [Before you start](#before-you-start)).                        |
-| `subset-changed`     | The subset changed during the call. Call the tool again.                                                                       |
-| `import-unavailable` | An import is storing a batch or needs recovery (see [Before you start](#before-you-start)).                                    |
-| `internal-error`     | Anything else. The detail is on the server's stderr, never in the result.                                                      |
+| Code                 | Meaning                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `input-invalid`      | Arguments the tool does not accept: an unknown key, a wrong type, an unreadable date, or `get_linked_work` with neither input.  |
+| `cursor-invalid`     | A `cursor` that is malformed, came from another tool, or was issued for other filters. Start again without one.                 |
+| `unknown-tool`       | A tool name the server does not list.                                                                                           |
+| `not-found`          | `get_linked_work` found no such PR or ticket.                                                                                   |
+| `ambiguous-pr`       | A bare PR number matches several PRs; `matches` lists their URLs. Pass the full URL.                                            |
+| `analysis-missing`   | `get_projects` or `get_timeline` found no analysis file. Run `work-chronicler analyze`. An unreadable file is `internal-error`. |
+| `subset-unavailable` | The filtered subset is being replaced or was left mid-swap (see [Before you start](#before-you-start)).                         |
+| `subset-changed`     | The subset changed during the call. Call the tool again.                                                                        |
+| `import-unavailable` | An import is storing a batch or needs recovery (see [Before you start](#before-you-start)).                                     |
+| `internal-error`     | Anything else. The result and the log line name only the exception type (such as `Error:EACCES`), never its message.            |
 
 ### Logging
 
 The server writes one JSON line to stderr per tool call, such as
 `{"event":"tool_call","tool":"search_prs","ok":true,"durationMs":4}`, with
-`errorCode` when the call failed. It never logs arguments or results.
+`errorCode` when the call failed, and for `internal-error` an `exception`
+naming the exception's type. It never logs arguments, results or exception
+messages.
 Clients usually keep a server's stderr in their MCP logs.
 
 Example prompts once connected:

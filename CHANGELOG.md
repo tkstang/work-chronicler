@@ -17,14 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP tool errors now have `isError: true` and a closed `code` beside the
   existing `error` message, such as `not-found`, `analysis-missing`,
   `subset-unavailable` or `import-unavailable`. An unexpected failure
-  returns `internal-error` with its detail on the server's stderr, not in
-  the result.
+  returns `internal-error` naming only the exception's type, never its
+  message.
 - MCP tools refuse an unknown argument with `input-invalid` instead of
   ignoring it, so a misspelled filter (`limt`) no longer returns
   unfiltered results.
 - The MCP server writes one JSON line per tool call to stderr: the tool,
-  whether it succeeded, its error code and its duration, never arguments
-  or results.
+  whether it succeeded, its error code (and for `internal-error`, the
+  exception's type) and its duration, never arguments, results or
+  exception messages.
 
 ### Fixed
 

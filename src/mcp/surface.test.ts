@@ -181,16 +181,47 @@ describe('tools/call', () => {
     });
   });
 
-  it('keeps an unexpected exception’s text out of the result', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(searchPrsTool, 'handler').mockRejectedValue(
-      new Error('EACCES: /home/someone/secret-path'),
+  it('returns a handler’s domain error in the envelope and the log line', async () => {
+    const result = await call('get_linked_work', { ticketKey: 'NOPE-1' });
+    expect(result.isError).toBe(true);
+    expect(envelope(result)).toEqual({
+      ok: false,
+      code: 'not-found',
+      error: 'Ticket not found',
+    });
+
+    const missing = await call('get_projects', {});
+    expect(envelope(missing).code).toBe('analysis-missing');
+    expect(logged.map((line) => line.errorCode)).toEqual([
+      'not-found',
+      'analysis-missing',
+    ]);
+  });
+
+  it('reports an unexpected exception by type only, in the result and the log', async () => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = Object.assign(
+      new Error('EACCES: permission denied, open /home/someone/secret-path'),
+      { code: 'EACCES' },
     );
+    vi.spyOn(searchPrsTool, 'handler').mockRejectedValue(failure);
     const result = await call('search_prs', {});
     expect(result.isError).toBe(true);
-    const out = envelope(result);
-    expect(out).toMatchObject({ ok: false, code: 'internal-error' });
-    expect(JSON.stringify(out)).not.toContain('secret-path');
-    expect(logged[0]).toMatchObject({ ok: false, errorCode: 'internal-error' });
+    expect(envelope(result)).toEqual({
+      ok: false,
+      code: 'internal-error',
+      error: 'search_prs failed unexpectedly (Error:EACCES).',
+    });
+    expect(logged).toEqual([
+      {
+        event: 'tool_call',
+        tool: 'search_prs',
+        ok: false,
+        errorCode: 'internal-error',
+        exception: 'Error:EACCES',
+        durationMs: expect.any(Number),
+      },
+    ]);
+    expect(stderr).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+
 import { parseUtcDay } from '@core/import/range';
 import {
   DIRECTORIES,
+  getAnalysisFilePath,
   getFilteredSubsetState,
   type SubsetRecordDirectory,
 } from '@core/index';
@@ -152,6 +155,25 @@ export function parseUntilDate(dateStr: string, fieldName: string): Date {
     );
   }
   return parseAndValidateDate(text, fieldName);
+}
+
+/**
+ * Read a generated analysis file. A missing file is `analysis-missing`
+ * (run `analyze`); any other failure propagates as unexpected.
+ */
+export async function readAnalysisFile(
+  outputDir: string,
+  name: Parameters<typeof getAnalysisFilePath>[1],
+  missingMessage: string,
+): Promise<string> {
+  try {
+    return await readFile(getAnalysisFilePath(outputDir, name), 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new ToolError('analysis-missing', missingMessage);
+    }
+    throw error;
+  }
 }
 
 /**
