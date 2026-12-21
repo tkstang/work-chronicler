@@ -21,8 +21,8 @@ import { z } from 'zod';
 
 import {
   decodeCursor,
-  encodeCursor,
-  pageOf,
+  pageInput,
+  paged,
   type Position,
   withMentions,
 } from './pagination';
@@ -99,37 +99,9 @@ export const searchMessagesTool = defineTool({
       .describe(
         'Only messages whose author was (or was not) verified as the subject',
       ),
-    limit: z
-      .number()
-      .optional()
-      .describe('Maximum number of messages on this page'),
-    cursor: z
-      .string()
-      .optional()
-      .describe(
-        'nextCursor from an earlier result, to get the next page (pass the same filters)',
-      ),
+    ...pageInput('messages'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
-    const notes: string[] = [];
-    const fullDir = fullOutputDir ?? outputDir;
-    const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.MESSAGES);
-    if (gap) {
-      return jsonResult({
-        results: [],
-        total: 0,
-        returned: 0,
-        nextCursor: null,
-        notice: EVIDENCE_NOTICE,
-        note: gap,
-      });
-    }
-    if (!existsSync(join(fullDir, DIRECTORIES.MESSAGES))) {
-      notes.push(
-        'No messages have been imported. Skills import them with `work-chronicler import`.',
-      );
-    }
-
     const since = input.since
       ? parseAndValidateDate(input.since, 'since')
       : null;
@@ -149,9 +121,27 @@ export const searchMessagesTool = defineTool({
       prUrl,
       input.attribution,
     ];
-    const after = input.cursor
-      ? decodeCursor(TOOL, filters, input.cursor)
-      : null;
+    // Refuse a bad cursor on every path, including the empty result below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
+    const notes: string[] = [];
+    const fullDir = fullOutputDir ?? outputDir;
+    const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.MESSAGES);
+    if (gap) {
+      return jsonResult({
+        results: [],
+        total: 0,
+        returned: 0,
+        nextCursor: null,
+        notice: EVIDENCE_NOTICE,
+        note: gap,
+      });
+    }
+    if (!existsSync(join(fullDir, DIRECTORIES.MESSAGES))) {
+      notes.push(
+        'No messages have been imported. Skills import them with `work-chronicler import`.',
+      );
+    }
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),
@@ -197,17 +187,8 @@ export const searchMessagesTool = defineTool({
         return true;
       });
 
-    const page = pageOf(matches, {
-      after,
-      limit: input.limit,
-      toResult: messageResult,
-    });
-
     return jsonResult({
-      results: page.results,
-      total: page.total,
-      returned: page.results.length,
-      nextCursor: page.next ? encodeCursor(TOOL, filters, page.next) : null,
+      ...paged(TOOL, filters, input, matches, messageResult),
       notice: EVIDENCE_NOTICE,
       ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
     });

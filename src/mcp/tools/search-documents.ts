@@ -20,8 +20,8 @@ import { z } from 'zod';
 
 import {
   decodeCursor,
-  encodeCursor,
-  pageOf,
+  pageInput,
+  paged,
   type Position,
   withMentions,
 } from './pagination';
@@ -70,18 +70,29 @@ export const searchDocumentsTool = defineTool({
       .string()
       .optional()
       .describe('Only Docs that mention this PR URL (any form)'),
-    limit: z
-      .number()
-      .optional()
-      .describe('Maximum number of Docs on this page'),
-    cursor: z
-      .string()
-      .optional()
-      .describe(
-        'nextCursor from an earlier result, to get the next page (pass the same filters)',
-      ),
+    ...pageInput('Docs'),
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
+    const since = input.since
+      ? parseAndValidateDate(input.since, 'since')
+      : null;
+    const until = input.until ? parseUntilDate(input.until, 'until') : null;
+    const queryLower = input.query?.toLowerCase();
+    const ticketKey = input.ticketKey?.trim().toUpperCase();
+    const prUrl = input.prUrl
+      ? (normalizePullRequestUrl(input.prUrl) ?? input.prUrl.trim())
+      : undefined;
+    // What selects the results (not the page size): a cursor carries it
+    const filters = [
+      queryLower,
+      since?.getTime(),
+      until?.getTime(),
+      ticketKey,
+      prUrl,
+    ];
+    // Refuse a bad cursor on every path, including the empty result below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
     const notes: string[] = [];
     const fullDir = fullOutputDir ?? outputDir;
     const gap = subsetGapNote(outputDir, fullDir, DIRECTORIES.DOCUMENTS);
@@ -100,27 +111,6 @@ export const searchDocumentsTool = defineTool({
         'No Google Docs have been imported. Skills import them with `work-chronicler import`.',
       );
     }
-
-    const since = input.since
-      ? parseAndValidateDate(input.since, 'since')
-      : null;
-    const until = input.until ? parseUntilDate(input.until, 'until') : null;
-    const queryLower = input.query?.toLowerCase();
-    const ticketKey = input.ticketKey?.trim().toUpperCase();
-    const prUrl = input.prUrl
-      ? (normalizePullRequestUrl(input.prUrl) ?? input.prUrl.trim())
-      : undefined;
-    // What selects the results (not the page size): a cursor carries it
-    const filters = [
-      queryLower,
-      since?.getTime(),
-      until?.getTime(),
-      ticketKey,
-      prUrl,
-    ];
-    const after = input.cursor
-      ? decodeCursor(TOOL, filters, input.cursor)
-      : null;
 
     const index = buildMentionIndex(
       await readAllPRs(outputDir),
@@ -162,17 +152,8 @@ export const searchDocumentsTool = defineTool({
         return true;
       });
 
-    const page = pageOf(matches, {
-      after,
-      limit: input.limit,
-      toResult: documentResult,
-    });
-
     return jsonResult({
-      results: page.results,
-      total: page.total,
-      returned: page.results.length,
-      nextCursor: page.next ? encodeCursor(TOOL, filters, page.next) : null,
+      ...paged(TOOL, filters, input, matches, documentResult),
       notice: DOCUMENT_NOTICE,
       ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
     });
