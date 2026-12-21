@@ -65,7 +65,7 @@ work-chronicler/
 │   │   └── prompts/            # Interactive CLI prompts
 │   ├── mcp/                    # MCP server for AI assistants
 │   │   ├── server.ts           # Config resolution and tool registration
-│   │   └── tools/              # One module per tool: name, schema, handler(input, context)
+│   │   └── tools/              # One module per tool: name, title, schema, handler(input, context); errors.ts holds the closed error codes
 │   └── core/                   # Shared types, config, storage
 │       ├── config/             # Config loading and schema (Zod)
 │       ├── import/             # Import envelope checks, planning and atomic commit
@@ -248,6 +248,7 @@ The project has four layers:
 4. **MCP Server** (read-only data access for AI assistants):
    - Exposes work-log data to Claude Desktop, Cursor, etc. over stdio
    - Tools (one module each in `src/mcp/tools/`, registered in `src/mcp/server.ts`): `search_prs`, `search_tickets`, `get_linked_work`, `list_repos`, `get_stats`, `get_projects`, `get_timeline`, `search_pr_reviews`, `search_messages`, `search_documents`
+   - Contract: every tool is read-only (all four annotation hints and a `title`), refuses unknown arguments, and fails with a closed code from `src/mcp/tools/errors.ts`; `src/mcp/server.ts` dispatches calls itself so SDK validation errors get the same envelope. `src/mcp/surface.test.ts` guards these rules and the size budgets (`tools/list` ≤ 20,000 characters, descriptions ≤ 250, instructions ≤ 1,500)
 
 ## Data Storage
 

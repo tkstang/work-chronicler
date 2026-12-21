@@ -23,6 +23,7 @@ import {
 
 export const getStatsTool = defineTool({
   name: 'get_stats',
+  title: 'Get work statistics',
   description:
     'Get summary statistics about work history, optionally filtered by date range. Imported messages and imported Google Docs (Docs the subject owns, dated by modified time) are counted in their own sections, never as PRs or tickets',
   inputSchema: {

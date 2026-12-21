@@ -18,6 +18,7 @@ import {
 
 export const searchPrReviewsTool = defineTool({
   name: 'search_pr_reviews',
+  title: 'Search PR reviews given',
   description:
     "Search the reviews and inline review comments the user gave on other people's pull requests. This is review work, not authored PRs; search_prs never includes it.",
   inputSchema: {

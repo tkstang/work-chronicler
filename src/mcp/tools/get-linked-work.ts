@@ -14,6 +14,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
+import { ToolError } from './errors';
 import {
   DOCUMENT_NOTICE,
   defineTool,
@@ -58,6 +59,7 @@ function pullNumberOf(url: string): number | null {
 
 export const getLinkedWorkTool = defineTool({
   name: 'get_linked_work',
+  title: 'Get linked work',
   description:
     'Get a PR with its linked JIRA tickets, or a ticket with its linked PRs, plus imported messages and imported Google Docs that mention it (mentions are supplementary evidence, not links)',
   inputSchema: {
@@ -69,9 +71,10 @@ export const getLinkedWorkTool = defineTool({
   },
   handler: async (input, { outputDir, fullOutputDir }) => {
     if (!input.prUrl && !input.ticketKey) {
-      return jsonResult({
-        error: 'Either prUrl or ticketKey must be provided',
-      });
+      throw new ToolError(
+        'input-invalid',
+        'Either prUrl or ticketKey must be provided',
+      );
     }
 
     const allPRs = await readAllPRs(outputDir);
@@ -131,13 +134,14 @@ export const getLinkedWorkTool = defineTool({
 
       const [pr] = matches;
       if (!pr) {
-        return jsonResult({ error: 'PR not found' });
+        throw new ToolError('not-found', 'PR not found');
       }
       if (matches.length > 1) {
-        return jsonResult({
-          error: `PR number ${prUrl} matches several PRs; pass the full URL`,
-          matches: matches.map((p) => p.frontmatter.url),
-        });
+        throw new ToolError(
+          'ambiguous-pr',
+          `PR number ${prUrl} matches several PRs; pass the full URL`,
+          { matches: matches.map((p) => p.frontmatter.url) },
+        );
       }
 
       const linkedTickets = allTickets.filter((t) =>
@@ -166,7 +170,7 @@ export const getLinkedWorkTool = defineTool({
       );
 
       if (!ticket) {
-        return jsonResult({ error: 'Ticket not found' });
+        throw new ToolError('not-found', 'Ticket not found');
       }
 
       const linkedPRs = allPRs.filter((p) =>

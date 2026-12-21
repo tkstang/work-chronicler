@@ -5,6 +5,7 @@ import { defineTool, jsonResult, parseAndValidateDate } from './types';
 
 export const searchTicketsTool = defineTool({
   name: 'search_tickets',
+  title: 'Search JIRA tickets',
   description: 'Search JIRA tickets by project, status, or keywords',
   inputSchema: {
     query: z

@@ -5,6 +5,7 @@ import { defineTool, jsonResult, parseAndValidateDate } from './types';
 
 export const searchPrsTool = defineTool({
   name: 'search_prs',
+  title: 'Search pull requests',
   description:
     'Search pull requests by date range, repository, keywords, or impact level',
   inputSchema: {
