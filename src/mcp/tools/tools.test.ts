@@ -359,10 +359,12 @@ describe('get_linked_work', () => {
         code: 'ambiguous-pr',
         message: 'PR number 23 matches several PRs; pass the full URL',
       });
-      expect((error as ToolError).details.matches).toEqual([
-        'https://github.com/acme/api/pull/23',
-        'https://github.com/acme/web-app/pull/23',
-      ]);
+      expect(((error as ToolError).details.matches as string[]).sort()).toEqual(
+        [
+          'https://github.com/acme/api/pull/23',
+          'https://github.com/acme/web-app/pull/23',
+        ],
+      );
     });
   });
 
@@ -492,7 +494,7 @@ describe('get_projects', () => {
     });
   });
 
-  it('does not call an unreadable projects file missing', async () => {
+  it('does not call an unparseable projects file missing', async () => {
     writeAnalysis('projects', '{ not json');
     const error = await getProjectsTool.handler({}, ctx).catch((e) => e);
     expect(error).toBeInstanceOf(SyntaxError);
