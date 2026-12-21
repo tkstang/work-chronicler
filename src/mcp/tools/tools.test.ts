@@ -513,6 +513,29 @@ describe('get_projects', () => {
     });
   });
 
+  it("pages projects in the analysis file's order, within the confidence filter", async () => {
+    // Ids out of alphabetical order, so only the file's order gives c, a, b
+    writeAnalysis('projects', {
+      projects: [
+        { projectId: 'c', confidence: 'high' },
+        { projectId: 'a', confidence: 'low' },
+        { projectId: 'b', confidence: 'high' },
+      ],
+    });
+
+    const all = await walk(getProjectsTool, { limit: 1 });
+    const high = await walk(getProjectsTool, { limit: 1, confidence: 'high' });
+
+    expect(all.map((p) => p.projects[0].projectId)).toEqual(['c', 'a', 'b']);
+    expect(high.map((p) => p.projects[0].projectId)).toEqual(['c', 'b']);
+    await expect(
+      getProjectsTool.handler(
+        { limit: 1, confidence: 'low', cursor: high[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
+  });
+
   it('explains how to generate a missing projects file', async () => {
     await expect(getProjectsTool.handler({}, ctx)).rejects.toMatchObject({
       code: 'analysis-missing',
@@ -560,6 +583,24 @@ describe('get_timeline', () => {
       summary: { totalWeeks: 3, totalMonths: 2 },
       coverage: expect.stringContaining('plus imported Google Docs'),
     });
+  });
+
+  it('pages periods oldest first and binds the cursor to the granularity', async () => {
+    writeAnalysis('timeline', timelineFile);
+
+    const pages = await walk(getTimelineTool, { limit: 1 });
+
+    expect(pages.map((p) => p.periods[0].weekStart)).toEqual([
+      '2025-01-06',
+      '2025-01-13',
+      '2025-02-03',
+    ]);
+    await expect(
+      getTimelineTool.handler(
+        { limit: 1, granularity: 'month', cursor: pages[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
   it('compares months by their first day', async () => {
@@ -644,63 +685,17 @@ describe('pages of the authored-work tools', () => {
   });
 
   it('pages repositories by PR count, then by name', async () => {
+    // other/api ties acme/api on 2 PRs and both outrank acme/web-app
+    writePRs(ctx.outputDir, [pr({ prNumber: 6, repository: 'other/api' })]);
+
     const pages = await walk(listReposTool, { limit: 1 });
 
     expect(pages.map((p) => `${p.repos[0].org}/${p.repos[0].repo}`)).toEqual([
       'acme/api',
-      'acme/web-app',
       'other/api',
+      'acme/web-app',
     ]);
     expect(pages.map((p) => p.totalRepos)).toEqual([3, 3, 3]);
-  });
-
-  it("pages projects in the analysis file's order, within the confidence filter", async () => {
-    writeAnalysis('projects', {
-      projects: [
-        { projectId: 'a', confidence: 'high' },
-        { projectId: 'b', confidence: 'low' },
-        { projectId: 'c', confidence: 'high' },
-      ],
-    });
-
-    const all = await walk(getProjectsTool, { limit: 1 });
-    const high = await walk(getProjectsTool, { limit: 1, confidence: 'high' });
-
-    expect(all.map((p) => p.projects[0].projectId)).toEqual(['a', 'b', 'c']);
-    expect(high.map((p) => p.projects[0].projectId)).toEqual(['a', 'c']);
-    await expect(
-      getProjectsTool.handler(
-        { limit: 1, confidence: 'low', cursor: high[0].nextCursor },
-        ctx,
-      ),
-    ).rejects.toMatchObject({ code: 'cursor-invalid' });
-  });
-
-  it('pages timeline periods oldest first and binds the cursor to the granularity', async () => {
-    writeAnalysis('timeline', {
-      months: [
-        {
-          month: '2025-01',
-          weeks: [{ weekStart: '2025-01-06' }, { weekStart: '2025-01-13' }],
-        },
-        { month: '2025-02', weeks: [{ weekStart: '2025-02-03' }] },
-      ],
-      summary: { totalWeeks: 3, totalMonths: 2 },
-    });
-
-    const pages = await walk(getTimelineTool, { limit: 1 });
-
-    expect(pages.map((p) => p.periods[0].weekStart)).toEqual([
-      '2025-01-06',
-      '2025-01-13',
-      '2025-02-03',
-    ]);
-    await expect(
-      getTimelineTool.handler(
-        { limit: 1, granularity: 'month', cursor: pages[0].nextCursor },
-        ctx,
-      ),
-    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 });
 
