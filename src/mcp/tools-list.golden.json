@@ -37,8 +37,12 @@
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of results",
+          "description": "Maximum number of pull requests on this page",
           "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -87,8 +91,12 @@
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of results",
+          "description": "Maximum number of tickets on this page",
           "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -141,7 +149,16 @@
     "description": "List all repositories with data and their statistics",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "limit": {
+          "description": "Maximum number of repositories on this page",
+          "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
+        }
+      },
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
     },
@@ -199,8 +216,12 @@
           "enum": ["high", "medium", "low"]
         },
         "limit": {
-          "description": "Maximum number of projects",
+          "description": "Maximum number of projects on this page",
           "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -238,8 +259,12 @@
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of periods",
+          "description": "Maximum number of periods on this page",
           "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -289,8 +314,12 @@
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of reviewed PRs",
+          "description": "Maximum number of reviewed PRs on this page",
           "type": "number"
+        },
+        "cursor": {
+          "description": "nextCursor from an earlier result, to get the next page (pass the same filters)",
+          "type": "string"
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",

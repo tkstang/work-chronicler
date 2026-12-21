@@ -1,6 +1,9 @@
 import { readAllPRs } from '@core/index';
 
+import { pageInput, paged, type Position } from './pagination';
 import { defineTool, jsonResult } from './types';
+
+const TOOL = 'list_repos';
 
 interface RepoStats {
   org: string;
@@ -14,11 +17,11 @@ interface RepoStats {
 }
 
 export const listReposTool = defineTool({
-  name: 'list_repos',
+  name: TOOL,
   title: 'List repositories',
   description: 'List all repositories with data and their statistics',
-  inputSchema: {},
-  handler: async (_input, { outputDir }) => {
+  inputSchema: pageInput('repositories'),
+  handler: async (input, { outputDir }) => {
     const allPRs = await readAllPRs(outputDir);
     const repoStats: Record<string, RepoStats> = {};
 
@@ -52,10 +55,18 @@ export const listReposTool = defineTool({
       stats.impactBreakdown[impact] = (stats.impactBreakdown[impact] || 0) + 1;
     }
 
-    const repos = Object.values(repoStats).sort(
-      (a, b) => b.prCount - a.prCount,
-    );
+    // Most PRs first, then by repository
+    const matches = Object.entries(repoStats).map(([repository, stats]) => ({
+      stats,
+      position: [stats.prCount, repository] as Position,
+    }));
+    const page = paged(TOOL, [], input, matches, ({ stats }) => stats);
 
-    return jsonResult({ repos, totalRepos: repos.length });
+    return jsonResult({
+      repos: page.results,
+      totalRepos: page.total,
+      returned: page.returned,
+      nextCursor: page.nextCursor,
+    });
   },
 });

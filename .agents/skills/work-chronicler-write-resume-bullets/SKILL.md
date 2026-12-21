@@ -83,7 +83,10 @@ Get review records from the MCP tool `search_pr_reviews` when it is
 available. It reads the same work log as the other tools (the `filtered/`
 subset when one is selected), leaves out records written for another GitHub
 user and says how many in its `note`, and returns `reviewer` with each
-result. The same rule as for files applies on this path: when the configured
+result. Results come in pages: while `nextCursor` is not null, call
+`search_pr_reviews` again with the same filters and `cursor` set to it, and
+read every page before citing or counting reviews (`totals` already counts
+every page). The same rule as for files applies on this path: when the configured
 username is unknown (the tool returns no results, a `note` that the records
 cannot be attributed, and `unattributed`), do not present any review record
 as the user's work; ask the user instead. Never present a result whose

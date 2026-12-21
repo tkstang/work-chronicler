@@ -41,7 +41,7 @@ import {
   searchTicketsTool,
   type ToolContext,
 } from './index';
-import { encodeCursor } from './pagination';
+import { encodeCursor, MAX_PAGE_BYTES, pageOf } from './pagination';
 import { parseUntilDate } from './types';
 
 const LONG_BODY = 'x'.repeat(600);
@@ -204,6 +204,32 @@ function parse(result: CallToolResult) {
   const [first] = result.content;
   if (first?.type !== 'text') throw new Error('expected a text result');
   return JSON.parse(first.text);
+}
+
+/**
+ * Every page of a paged tool's results from the first, following nextCursor
+ * with the same input.
+ */
+async function walk(
+  tool: {
+    handler: (input: never, context: ToolContext) => Promise<CallToolResult>;
+  },
+  input: Record<string, unknown>,
+  context: ToolContext = ctx,
+) {
+  const pages = [];
+  let cursor: string | undefined;
+  do {
+    const out = parse(
+      await tool.handler(
+        { ...input, ...(cursor ? { cursor } : {}) } as never,
+        context,
+      ),
+    );
+    pages.push(out);
+    cursor = out.nextCursor ?? undefined;
+  } while (cursor && pages.length < 100);
+  return pages;
 }
 
 beforeEach(() => {
@@ -481,9 +507,33 @@ describe('get_projects', () => {
       projects: [{ projectId: 'a', name: 'Billing', confidence: 'high' }],
       total: 3,
       returned: 1,
+      nextCursor: expect.any(String),
       summary: { totalProjects: 3 },
       coverage: expect.stringContaining('Authored PRs and JIRA tickets only'),
     });
+  });
+
+  it("pages projects in the analysis file's order, within the confidence filter", async () => {
+    // Ids out of alphabetical order, so only the file's order gives c, a, b
+    writeAnalysis('projects', {
+      projects: [
+        { projectId: 'c', confidence: 'high' },
+        { projectId: 'a', confidence: 'low' },
+        { projectId: 'b', confidence: 'high' },
+      ],
+    });
+
+    const all = await walk(getProjectsTool, { limit: 1 });
+    const high = await walk(getProjectsTool, { limit: 1, confidence: 'high' });
+
+    expect(all.map((p) => p.projects[0].projectId)).toEqual(['c', 'a', 'b']);
+    expect(high.map((p) => p.projects[0].projectId)).toEqual(['c', 'b']);
+    await expect(
+      getProjectsTool.handler(
+        { limit: 1, confidence: 'low', cursor: high[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
   it('explains how to generate a missing projects file', async () => {
@@ -529,9 +579,28 @@ describe('get_timeline', () => {
       periods: [{ weekStart: '2025-01-13' }, { weekStart: '2025-02-03' }],
       total: 3,
       returned: 2,
+      nextCursor: null,
       summary: { totalWeeks: 3, totalMonths: 2 },
       coverage: expect.stringContaining('plus imported Google Docs'),
     });
+  });
+
+  it('pages periods oldest first and binds the cursor to the granularity', async () => {
+    writeAnalysis('timeline', timelineFile);
+
+    const pages = await walk(getTimelineTool, { limit: 1 });
+
+    expect(pages.map((p) => p.periods[0].weekStart)).toEqual([
+      '2025-01-06',
+      '2025-01-13',
+      '2025-02-03',
+    ]);
+    await expect(
+      getTimelineTool.handler(
+        { limit: 1, granularity: 'month', cursor: pages[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
   it('compares months by their first day', async () => {
@@ -556,6 +625,106 @@ describe('get_timeline', () => {
       message:
         'timeline.json not found. Run `work-chronicler analyze --timeline` first.',
     });
+  });
+});
+
+describe('pages of the authored-work tools', () => {
+  // Each tool keeps its order across pages, breaks ties by identity, and
+  // binds its cursor to its filters (the shared contract in ./pagination)
+  it('pages PRs newest first, ordering PRs created at the same time by URL', async () => {
+    writePRs(ctx.outputDir, [
+      pr({ prNumber: 5, createdAt: '2025-02-10T09:00:00Z' }),
+    ]);
+
+    const pages = await walk(searchPrsTool, { limit: 1 });
+
+    expect(pages.map((p) => p.results[0].url)).toEqual([
+      'https://github.com/other/api/pull/4',
+      'https://github.com/acme/web-app/pull/3',
+      'https://github.com/acme/api/pull/2',
+      'https://github.com/acme/api/pull/5',
+      'https://github.com/acme/api/pull/1',
+    ]);
+    expect(pages.map((p) => p.total)).toEqual([5, 5, 5, 5, 5]);
+    expect(pages.at(-1).nextCursor).toBeNull();
+    await expect(
+      searchPrsTool.handler(
+        { limit: 1, repo: 'api', cursor: pages[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
+  });
+
+  it('pages tickets newest first and binds the cursor to the filters', async () => {
+    const pages = await walk(searchTicketsTool, { limit: 1 });
+
+    expect(pages.map((p) => p.results[0].key)).toEqual(['WEB-7', 'BILL-1']);
+    await expect(
+      searchTicketsTool.handler(
+        { limit: 1, status: 'done', cursor: pages[0].nextCursor },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
+  });
+
+  it('pages a ticket whose created date does not parse, last, and leaves it out of any date range', async () => {
+    const odd = ticket({ key: 'ODD-1', createdAt: 'sometime in March' });
+    writeMarkdownFile(
+      getTicketFilePath(ctx.outputDir, odd.org, odd.project, odd.key),
+      odd,
+      '',
+    );
+
+    const pages = await walk(searchTicketsTool, { limit: 1 });
+
+    expect(pages.map((p) => p.results[0].key)).toEqual([
+      'WEB-7',
+      'BILL-1',
+      'ODD-1',
+    ]);
+    const since = parse(
+      await searchTicketsTool.handler({ since: '2025-01-01' }, ctx),
+    );
+    const until = parse(
+      await searchTicketsTool.handler({ until: '2025-12-31' }, ctx),
+    );
+    expect(since.results.map((t: { key: string }) => t.key)).toEqual([
+      'WEB-7',
+      'BILL-1',
+    ]);
+    expect(until.total).toBe(2);
+  });
+
+  it('counts the array brackets in the page size', () => {
+    // Each result serializes to 32,767 bytes: two of them plus the commas
+    // and brackets make 65,537, one byte over the limit
+    const matches = [1, 2, 3].map((n) => ({
+      position: [n, String(n)] as [number, string],
+    }));
+    const page = pageOf(matches, {
+      after: null,
+      limit: undefined,
+      toResult: () => 'x'.repeat(32_765),
+    });
+
+    expect(page.results).toHaveLength(1);
+    expect(Buffer.byteLength(JSON.stringify(page.results))).toBeLessThanOrEqual(
+      MAX_PAGE_BYTES,
+    );
+  });
+
+  it('pages repositories by PR count, then by name', async () => {
+    // other/api ties acme/api on 2 PRs and both outrank acme/web-app
+    writePRs(ctx.outputDir, [pr({ prNumber: 6, repository: 'other/api' })]);
+
+    const pages = await walk(listReposTool, { limit: 1 });
+
+    expect(pages.map((p) => `${p.repos[0].org}/${p.repos[0].repo}`)).toEqual([
+      'acme/api',
+      'other/api',
+      'acme/web-app',
+    ]);
+    expect(pages.map((p) => p.totalRepos)).toEqual([3, 3, 3]);
   });
 });
 
@@ -658,6 +827,33 @@ describe('search_pr_reviews', () => {
       'https://github.com/acme/web-app/pull/1',
     ]);
     expect(out.totals).toEqual({ reviews: 2, comments: 2 });
+  });
+
+  it('refuses a bad cursor even when it returns no results', async () => {
+    // Without a configured username the tool returns no results early
+    await expect(
+      searchPrReviewsTool.handler({ cursor: 'not-a-cursor' }, ctx),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
+  });
+
+  it('pages reviewed PRs, counting totals across every page', async () => {
+    const pages = await walk(searchPrReviewsTool, { limit: 1 }, asMe());
+
+    expect(pages.map((p) => p.results[0].prUrl)).toEqual([
+      'https://github.com/acme/api/pull/1',
+      'https://github.com/acme/web-app/pull/1',
+    ]);
+    for (const page of pages) {
+      expect(page.total).toBe(2);
+      expect(page.totals).toEqual({ reviews: 2, comments: 2 });
+    }
+    expect(pages.at(-1).nextCursor).toBeNull();
+    await expect(
+      searchPrReviewsTool.handler(
+        { limit: 1, state: 'APPROVED', cursor: pages[0].nextCursor },
+        asMe(),
+      ),
+    ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
   it('keeps only reviews and comments inside the date range', async () => {

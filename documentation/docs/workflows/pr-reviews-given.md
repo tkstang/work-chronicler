@@ -38,6 +38,9 @@ records for a different GitHub user, and says so.
 - **MCP server:** `search_pr_reviews` returns the reviews and inline review
   comments you gave, filtered by date range, org, repository, review state or
   keywords; for example, "Which PRs did I request changes on last quarter?".
+  Results come in pages, most recent activity first: follow `nextCursor` to
+  read them all (see [Pages](../tools/mcp-server.md#pages)); `totals` counts
+  reviews and comments across every page.
   `search_prs`, `get_stats`, `get_projects` and `get_timeline` never count
   them. See [MCP server](../tools/mcp-server.md).
 - **Skills:** PR reviews you gave are cited as review work, never as authored

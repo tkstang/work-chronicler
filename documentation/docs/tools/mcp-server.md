@@ -96,7 +96,9 @@ Every tool is marked read-only for clients (`readOnlyHint: true`,
 `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
 and has a `title`. Each refuses an argument its schema does not list. The
 server also sends short instructions at initialization: which tool covers
-which kind of record, how to page, and how errors look.
+which kind of record, how to page, and how errors look. Every tool except
+`get_linked_work` and `get_stats` returns its results in [pages](#pages):
+call it again with `nextCursor` until that is `null`.
 
 | Tool                | Returns                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -158,16 +160,26 @@ Docs were imported, and a `note` when none have been imported.
 
 ### Pages
 
-`search_messages` and `search_documents` return their results in pages, so a
-large import never produces one huge response. Both use the same contract:
+Every tool except `get_linked_work` and `get_stats` returns its results in
+pages, so a large work log or import never produces one huge response, and a
+call without `limit` returns the first page rather than everything. They all
+use the same contract:
 
-- **Order.** Results are newest first (`occurredAt`: when a message was
-  posted, when a Doc was last modified), and results at the same time are
-  ordered by record identity, so the order is complete and the same on
-  every call.
-- **Size.** A page holds at most 64 KiB of serialized results, counting the
-  text and the mentions, and at most `limit` results when `limit` is given.
-  It always holds at least one result while any remain. One result is
+- **Order.** Each tool has one complete order, the same on every call:
+
+  | Tool                                  | Order                                                                                                         |
+  | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+  | `search_prs`, `search_tickets`        | Newest `createdAt` first, then by PR URL or by org and ticket key.                                            |
+  | `search_pr_reviews`                   | Most recent review activity first, then by PR URL.                                                            |
+  | `search_messages`, `search_documents` | Newest `occurredAt` first (when a message was posted, when a Doc was last modified), then by record identity. |
+  | `list_repos`                          | Most PRs first, then by repository.                                                                           |
+  | `get_projects`                        | The order `analyze` wrote (most PRs first).                                                                   |
+  | `get_timeline`                        | Oldest period first.                                                                                          |
+
+- **Size.** A page holds at most 64 KiB of serialized results, and at most
+  `limit` results when `limit` is given. It always holds at least one result
+  while any remain, so a single result larger than 64 KiB makes a page of
+  its own. A `search_messages` or `search_documents` result is
   bounded too: its `text` stops at 1,000 characters, and its mentions are
   listed while the result stays within 16 KiB; any left out are counted in
   `omittedMentions` (`pullRequests`, `tickets`), which is absent when every
@@ -176,15 +188,25 @@ large import never produces one huge response. Both use the same contract:
   after the page's last result (its time and identity), not an offset. Pass
   it as `cursor`, with the same filters, to get the next page; it is `null`
   on the last page. Because the cursor is a position, following it never
-  skips or repeats a result, even when records are imported between calls;
-  a record imported meanwhile that sorts before the cursor appears only when
-  you start again without a cursor. A cursor is bound to the tool that
+  skips or repeats a result, even when records are imported or fetched
+  between calls; a record added meanwhile that sorts before the cursor
+  appears only when you start again without a cursor. That holds while each
+  result keeps its place in the order. A fetch can move a repository in
+  `list_repos` (its PR count) or a PR in `search_pr_reviews` (its latest
+  review), and re-running `analyze` can reorder `get_projects`: after
+  either, start again without a cursor. The same goes for a
+  `work-chronicler filter` run, which replaces the subset every tool reads:
+  a cursor from before it is still accepted, so restart to avoid mixing
+  results from two subsets. A cursor is bound to the tool that
   issued it and to the filters it was issued for (the page size may
   change): one from another tool, one passed with other filters, or a
   malformed one is refused with the code `cursor-invalid`.
 - **Counts.** `total` is the number of results matching the filters across
   all pages (the same on every page of an unchanged work log); `returned` is
-  the number on this page.
+  the number on this page. `list_repos` names it `totalRepos`. For
+  `get_projects` and `get_timeline`, `total` is every project or period in
+  the analysis file, before `confidence`, `since` or `until`. The
+  `search_pr_reviews` `totals` count reviews and comments across all pages.
 
 ### Errors
 

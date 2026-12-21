@@ -8,6 +8,7 @@ import {
 } from '@core/index';
 import { z } from 'zod';
 
+import { decodeCursor, pageInput, paged, type Position } from './pagination';
 import {
   defineTool,
   jsonResult,
@@ -16,8 +17,10 @@ import {
   truncate,
 } from './types';
 
+const TOOL = 'search_pr_reviews';
+
 export const searchPrReviewsTool = defineTool({
-  name: 'search_pr_reviews',
+  name: TOOL,
   title: 'Search PR reviews given',
   description:
     "Search the reviews and inline review comments the user gave on other people's pull requests. This is review work, not authored PRs; search_prs never includes it.",
@@ -42,9 +45,28 @@ export const searchPrReviewsTool = defineTool({
       .string()
       .optional()
       .describe('End date for review and comment times (ISO format)'),
-    limit: z.number().optional().describe('Maximum number of reviewed PRs'),
+    ...pageInput('reviewed PRs'),
   },
   handler: async (input, { outputDir, fullOutputDir, githubUsername }) => {
+    const since = input.since
+      ? parseAndValidateDate(input.since, 'since')
+      : null;
+    const until = input.until
+      ? parseAndValidateDate(input.until, 'until')
+      : null;
+    const queryLower = input.query?.toLowerCase();
+    // What selects the results (not the page size): a cursor carries it
+    const filters = [
+      queryLower,
+      input.org,
+      input.repo,
+      input.state,
+      since?.getTime(),
+      until?.getTime(),
+    ];
+    // Refuse a bad cursor on every path, including the empty results below
+    if (input.cursor) decodeCursor(TOOL, filters, input.cursor);
+
     // A selected subset is always used. One written before reviews were
     // fetched has no pr-reviews/: say so, with no results, rather than
     // reading the full work log behind the user's selection.
@@ -56,6 +78,7 @@ export const searchPrReviewsTool = defineTool({
         results: [],
         total: 0,
         returned: 0,
+        nextCursor: null,
         totals: { reviews: 0, comments: 0 },
         note: gap,
       });
@@ -83,6 +106,7 @@ export const searchPrReviewsTool = defineTool({
         results: [],
         total: 0,
         returned: 0,
+        nextCursor: null,
         totals: { reviews: 0, comments: 0 },
         unattributed: { records: records.length, reviewers },
         ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
@@ -100,19 +124,11 @@ export const searchPrReviewsTool = defineTool({
       );
     }
 
-    const since = input.since
-      ? parseAndValidateDate(input.since, 'since')
-      : null;
-    const until = input.until
-      ? parseAndValidateDate(input.until, 'until')
-      : null;
     const inRange = (timestamp: string) => {
       const date = new Date(timestamp);
       return (!since || date >= since) && (!until || date <= until);
     };
-    const queryLower = input.query?.toLowerCase();
-
-    let results = own
+    const results = own
       .map(({ frontmatter: record }) => {
         // With a state, keep the comments submitted with a review in that
         // state: they carry the review's substance (e.g. requested changes)
@@ -189,26 +205,20 @@ export const searchPrReviewsTool = defineTool({
         };
       });
 
-    // Most recent review activity first
-    results.sort(
-      (a, b) =>
-        new Date(b.lastActivityAt ?? 0).getTime() -
-        new Date(a.lastActivityAt ?? 0).getTime(),
-    );
-
-    const total = results.length;
     const totals = {
       reviews: results.reduce((sum, r) => sum + r.reviews.length, 0),
       comments: results.reduce((sum, r) => sum + r.comments.length, 0),
     };
-    if (input.limit && input.limit > 0) {
-      results = results.slice(0, input.limit);
-    }
-
+    // Most recent review activity first, then by PR URL
+    const matches = results.map((result) => ({
+      result,
+      position: [
+        new Date(result.lastActivityAt ?? 0).getTime(),
+        result.prUrl,
+      ] as Position,
+    }));
     return jsonResult({
-      results,
-      total,
-      returned: results.length,
+      ...paged(TOOL, filters, input, matches, ({ result }) => result),
       totals,
       ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
     });
