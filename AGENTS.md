@@ -248,7 +248,7 @@ The project has four layers:
 4. **MCP Server** (read-only data access for AI assistants):
    - Exposes work-log data to Claude Desktop, Cursor, etc. over stdio
    - Tools (one module each in `src/mcp/tools/`, registered in `src/mcp/server.ts`): `search_prs`, `search_tickets`, `get_linked_work`, `list_repos`, `get_stats`, `get_projects`, `get_timeline`, `search_pr_reviews`, `search_messages`, `search_documents`
-   - Contract: every tool is read-only (all four annotation hints and a `title`), refuses unknown arguments, and fails with a closed code from `src/mcp/tools/errors.ts`; every tool but `get_linked_work` and `get_stats` returns size-bounded pages through `paged()` in `src/mcp/tools/pagination.ts`; `src/mcp/server.ts` dispatches calls itself so SDK validation errors get the same envelope. `src/mcp/surface.test.ts` guards these rules and the size budgets (`tools/list` ≤ 20,000 characters, descriptions ≤ 250, instructions ≤ 1,500)
+   - Contract: every tool is read-only (all four annotation hints and a `title`), refuses unknown arguments, and fails with a closed code from `src/mcp/tools/errors.ts`; every tool but `get_linked_work` and `get_stats` returns size-bounded pages with the shared cursor contract in `src/mcp/tools/pagination.ts`; `src/mcp/server.ts` dispatches calls itself so SDK validation errors get the same envelope. `src/mcp/surface.test.ts` guards these rules and the size budgets (`tools/list` ≤ 20,000 characters, descriptions ≤ 250, instructions ≤ 1,500)
 
 ## Data Storage
 

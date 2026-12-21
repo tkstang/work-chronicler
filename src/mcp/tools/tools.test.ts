@@ -626,6 +626,23 @@ describe('pages of the authored-work tools', () => {
     ).rejects.toMatchObject({ code: 'cursor-invalid' });
   });
 
+  it('pages a ticket whose created date does not parse, last', async () => {
+    const odd = ticket({ key: 'ODD-1', createdAt: 'sometime in March' });
+    writeMarkdownFile(
+      getTicketFilePath(ctx.outputDir, odd.org, odd.project, odd.key),
+      odd,
+      '',
+    );
+
+    const pages = await walk(searchTicketsTool, { limit: 1 });
+
+    expect(pages.map((p) => p.results[0].key)).toEqual([
+      'WEB-7',
+      'BILL-1',
+      'ODD-1',
+    ]);
+  });
+
   it('pages repositories by PR count, then by name', async () => {
     const pages = await walk(listReposTool, { limit: 1 });
 

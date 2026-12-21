@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception's type) and its duration, never arguments, results or
   exception messages.
 - `search_prs`, `search_tickets`, `search_pr_reviews`, `list_repos`,
-  `get_projects` and `get_timeline` return pages of at most 64 KiB, like
-  `search_messages`: a call without `limit` returns the first page and a
+  `get_projects` and `get_timeline` return pages of at most 64 KiB (or one
+  larger result), like `search_messages`: a call without `limit` returns the first page and a
   `nextCursor` instead of every result. Pass `nextCursor` as `cursor` with
   the same filters for the next page. `limit` now sets the page size. The
   skills that read `search_pr_reviews` now follow the pages; if you copied

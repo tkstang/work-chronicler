@@ -59,14 +59,19 @@ export const searchTicketsTool = defineTool({
         }
         return true;
       })
-      // Newest first, then by org and key
-      .map((t) => ({
-        t,
-        position: [
-          new Date(t.frontmatter.createdAt).getTime(),
-          `${t.frontmatter.org}/${t.frontmatter.key}`,
-        ] as Position,
-      }));
+      // Newest first, then by org and key. A createdAt that does not parse
+      // (the schema allows any string) sorts last rather than as NaN, which
+      // no cursor can hold.
+      .map((t) => {
+        const time = new Date(t.frontmatter.createdAt).getTime();
+        return {
+          t,
+          position: [
+            Number.isFinite(time) ? time : Number.MIN_SAFE_INTEGER,
+            `${t.frontmatter.org}/${t.frontmatter.key}`,
+          ] as Position,
+        };
+      });
 
     return jsonResult(
       paged(TOOL, filters, input, matches, ({ t }) => ({

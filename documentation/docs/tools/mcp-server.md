@@ -176,7 +176,8 @@ use the same contract:
 
 - **Size.** A page holds at most 64 KiB of serialized results, and at most
   `limit` results when `limit` is given. It always holds at least one result
-  while any remain. A `search_messages` or `search_documents` result is
+  while any remain, so a single result larger than 64 KiB makes a page of
+  its own. A `search_messages` or `search_documents` result is
   bounded too: its `text` stops at 1,000 characters, and its mentions are
   listed while the result stays within 16 KiB; any left out are counted in
   `omittedMentions` (`pullRequests`, `tickets`), which is absent when every
@@ -187,9 +188,11 @@ use the same contract:
   on the last page. Because the cursor is a position, following it never
   skips or repeats a result, even when records are imported or fetched
   between calls; a record added meanwhile that sorts before the cursor
-  appears only when you start again without a cursor. Re-running `analyze`
-  between pages of `get_projects` can reorder its projects: start again
-  without a cursor. A cursor is bound to the tool that
+  appears only when you start again without a cursor. That holds while each
+  result keeps its place in the order. A fetch can move a repository in
+  `list_repos` (its PR count) or a PR in `search_pr_reviews` (its latest
+  review), and re-running `analyze` can reorder `get_projects`: after
+  either, start again without a cursor. A cursor is bound to the tool that
   issued it and to the filters it was issued for (the page size may
   change): one from another tool, one passed with other filters, or a
   malformed one is refused with the code `cursor-invalid`.
