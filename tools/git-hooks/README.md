@@ -1,110 +1,47 @@
 # Git Hooks
 
-Automated git hooks for code quality and consistency.
+`pnpm install` turns these hooks on. Its `prepare` script runs
+`tools/install-hooks.mjs`, which sets `core.hooksPath` to `tools/git-hooks` in
+the repository's Git config. The main checkout and all worktrees share that
+setting, and each one runs the hooks from its own branch. The install works from
+any of them, and fails if Git can't save the setting.
 
-## Features
+pnpm skips `prepare` when dependencies are already up to date. To turn the hooks
+on without reinstalling, run `pnpm run prepare`.
 
-- **Automatic Setup**: Hooks are installed automatically on `pnpm install`
-- **Silent When Ready**: No output if hooks are already configured
-- **Skippable in CI/Docker**: Set `GIT_HOOKS=0` to skip installation
-- **Individually Controllable**: Enable/disable specific hooks as needed
-
-## Available Hooks
+## Hooks
 
 - `pre-commit`: Runs `lint-staged` (`oxlint --fix` + `oxfmt --write` on staged files)
 - `commit-msg`: Validates commit messages with `commitlint`
 - `pre-push`: Runs `pnpm typecheck` (no test suite; run the full checks before opening a PR)
 - `post-checkout`: Runs `pnpm install --frozen-lockfile` after a branch switch, only when `pnpm-lock.yaml` changed
 
-## Usage
+The hooks use the project's dependencies, so run `pnpm install` in each worktree.
 
-### Automatic (Recommended)
+## Skipping hooks
 
-Hooks are automatically installed when you run `pnpm install`. If they're already installed, the setup is silent.
-
-### Manual Control
+Set `GIT_HOOKS=0` for one command:
 
 ```bash
-# View status of all hooks
-pnpm hooks:status
-
-# Enable all hooks
-pnpm hooks:enable-all
-
-# Disable all hooks
-pnpm hooks:disable-all
-
-# Enable specific hook
-pnpm hooks enable pre-commit
-
-# Disable specific hook
-pnpm hooks disable pre-commit
+GIT_HOOKS=0 git commit ...
 ```
 
-## Skipping Hooks
-
-### In Docker/CI
-
-Set the `GIT_HOOKS` environment variable to `0`:
-
-```dockerfile
-ENV GIT_HOOKS=0
-RUN pnpm install
-```
-
-### Locally (Temporary)
+`GIT_HOOKS=0 pnpm install` still turns the hooks on. To turn them off for the
+whole clone until `prepare` next runs, point Git at a path with no hooks:
 
 ```bash
-# Skip hook setup for this install only
-GIT_HOOKS=0 pnpm install
+git config core.hooksPath /dev/null
 ```
 
-### Locally (Permanent)
+## Hooks not running
+
+Check the setting, which should print `tools/git-hooks`:
 
 ```bash
-# Disable all hooks
-pnpm hooks:disable-all
+git config core.hooksPath
 ```
 
-Disabled hooks are tracked in `.git/hooks/.disabled-hooks` and won't be re-enabled by `pnpm install`.
-
-## How It Works
-
-1. The `prepare` script in `package.json` runs `manage-hooks.js setup` after every `pnpm install`
-2. The script checks if `GIT_HOOKS=0` is set - if so, it exits immediately
-3. If all hooks are already installed or intentionally disabled, it exits silently
-4. Otherwise, it installs missing hooks and reports what was done
-
-## Troubleshooting
-
-### Hooks not running
-
-```bash
-# Check hook status
-pnpm hooks:status
-
-# Re-enable all hooks
-pnpm hooks:enable-all
-```
-
-### Hooks running when they shouldn't
-
-```bash
-# Disable specific hook
-pnpm hooks disable pre-push
-
-# Or disable all
-pnpm hooks:disable-all
-```
-
-### Hooks failing in CI
-
-Ensure `GIT_HOOKS=0` is set in your CI environment or Dockerfile.
-
-## Implementation Details
-
-- Hooks are symlinked from `tools/git-hooks/` to `.git/hooks/`
-- Disabled hooks are tracked in `.git/hooks/.disabled-hooks`
-- The `setup` action respects intentionally disabled hooks
-- Git's `core.hooksPath` is unset to ensure hooks run from `.git/hooks/`
-
+If it prints nothing, run `pnpm run prepare` on a current branch. Branches from
+before `tools/install-hooks.mjs` use an older installer that removes the setting
+for every worktree. Git then falls back to `.git/hooks`, so leave any old hook
+links there until those branches are gone.

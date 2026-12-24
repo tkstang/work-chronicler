@@ -78,7 +78,8 @@ work-chronicler/
 │   └── mcp.js                  # Direct MCP server entry point
 ├── tools/
 │   ├── ci/                     # Native TypeScript workflow helpers and tests
-│   └── git-hooks/              # Git hook management
+│   ├── git-hooks/              # Git hooks (see its README.md)
+│   └── install-hooks.mjs       # Points core.hooksPath at git-hooks/ on `pnpm install`
 ├── AGENTS.md                   # This file (no CLAUDE.md)
 ├── CHANGELOG.md                # Keep a Changelog
 ├── CONTRIBUTING.md             # Human contributor guide
@@ -184,7 +185,8 @@ When you change `documentation/`, also run the docs-app checks listed in
 
 Git hooks run lint-staged (oxlint + oxfmt on staged files) on commit and
 commitlint on the message. Pre-push runs only `pnpm typecheck`; post-checkout
-reinstalls dependencies only when the lockfile changed.
+reinstalls dependencies only when the lockfile changed. `pnpm install` turns
+the hooks on through `tools/install-hooks.mjs`, from any worktree.
 
 ## Key Files
 

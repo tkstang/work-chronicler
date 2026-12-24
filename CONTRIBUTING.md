@@ -12,7 +12,9 @@ pnpm test
 pnpm cli status  # run the CLI from source
 ```
 
-Set `GIT_HOOKS=0` before `pnpm install` to skip hook installation.
+`pnpm install` works from the main checkout or any worktree and turns the hooks
+on for all of them. To skip the hooks for one command, set `GIT_HOOKS=0`, for
+example `GIT_HOOKS=0 git push`. See `tools/git-hooks/README.md`.
 
 When you run the CLI against real data during development, point it at a
 scratch workspace so your own profiles are untouched:
