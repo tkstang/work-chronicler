@@ -14,7 +14,7 @@ on without reinstalling, run `pnpm run prepare`.
 - `pre-commit`: Runs `lint-staged` (`oxlint --fix` + `oxfmt --write` on staged files)
 - `commit-msg`: Validates commit messages with `commitlint`
 - `pre-push`: Runs `pnpm typecheck` (no test suite; run the full checks before opening a PR)
-- `post-checkout`: Runs `pnpm install --frozen-lockfile` after a branch switch, only when `pnpm-lock.yaml` changed
+- `post-checkout`: Runs `pnpm install --frozen-lockfile` in a new worktree, or after a branch switch that changed `pnpm-lock.yaml`
 
 The hooks use the project's dependencies, so run `pnpm install` in each worktree.
 

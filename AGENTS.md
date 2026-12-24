@@ -185,8 +185,9 @@ When you change `documentation/`, also run the docs-app checks listed in
 
 Git hooks run lint-staged (oxlint + oxfmt on staged files) on commit and
 commitlint on the message. Pre-push runs only `pnpm typecheck`; post-checkout
-reinstalls dependencies only when the lockfile changed. `pnpm install` turns
-the hooks on through `tools/install-hooks.mjs`, from any worktree.
+installs dependencies in a new worktree, or when a branch switch changes the
+lockfile. `pnpm install` turns the hooks on through `tools/install-hooks.mjs`,
+from any worktree; if it reports nothing to do, run `pnpm run prepare`.
 
 ## Key Files
 
