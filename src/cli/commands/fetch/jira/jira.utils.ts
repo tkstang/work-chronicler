@@ -8,18 +8,20 @@ import { RateLimitError } from '@core/github/errors';
 import {
   getTicketFilePath,
   type JiraInstanceConfig,
-  type JiraTicket,
   readAllTickets,
   writeMarkdownFile,
 } from '@core/index';
+import {
+  assignedTo,
+  jiraFetch,
+  type JiraSearchResponse,
+  searchIssues,
+} from '@core/jira/api';
+import { TICKET_FIELDS, toTicket, toTicketBody } from '@core/jira/tickets';
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
 
-import type {
-  FetchJiraOptions,
-  JiraFetchResult,
-  JiraSearchResponse,
-} from './jira.types';
+import type { FetchJiraOptions, JiraFetchResult } from './jira.types';
 
 /**
  * Get JIRA token from instance config or environment
@@ -50,97 +52,6 @@ function formatJqlDate(date: Date): string {
   const dateStr = iso.split('T')[0];
   return dateStr ?? iso.slice(0, 10);
 }
-
-/**
- * A failed JIRA API response, keeping the HTTP status and `Retry-After` header
- */
-class JiraApiError extends Error {
-  override name = 'JiraApiError';
-
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly retryAfter: string | null,
-  ) {
-    super(message);
-  }
-}
-
-/**
- * Describe when a `Retry-After` value (seconds or an HTTP date) allows a retry
- */
-function describeRetryAfter(retryAfter: string | null): string {
-  if (!retryAfter) return '';
-  const trimmed = retryAfter.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const seconds = Number.parseInt(trimmed, 10);
-    const at = new Date(Date.now() + seconds * 1000);
-    return ` Retry after ${seconds} seconds (${at.toLocaleString()}).`;
-  }
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return ` Retry-After: ${trimmed}.`;
-  return ` Retry after ${date.toLocaleString()}.`;
-}
-
-/**
- * Thrown when JIRA rate limits the credentials. Every project shares them, so
- * callers rethrow it instead of treating it as a per-project failure.
- */
-class JiraRateLimitError extends RateLimitError {
-  override name = 'JiraRateLimitError';
-
-  constructor(readonly retryAfter: string | null) {
-    super(
-      `JIRA API rate limit exceeded.${describeRetryAfter(retryAfter)}\nTip: Use --cache flag to avoid re-fetching existing tickets.`,
-    );
-  }
-}
-
-interface JiraFetchParams {
-  baseUrl: string;
-  path: string;
-  email: string;
-  token: string;
-  options?: RequestInit;
-}
-
-/**
- * Make authenticated request to JIRA API
- */
-async function jiraFetch<T>(params: JiraFetchParams): Promise<T> {
-  const { baseUrl, path, email, token, options = {} } = params;
-  const auth = Buffer.from(`${email}:${token}`).toString('base64');
-
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Basic ${auth}`,
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  });
-
-  if (!response.ok) {
-    const retryAfter = response.headers.get('retry-after');
-    if (response.status === 429) throw new JiraRateLimitError(retryAfter);
-    const errorText = await response.text();
-    throw new JiraApiError(
-      `JIRA API error ${response.status}: ${errorText}`,
-      response.status,
-      retryAfter,
-    );
-  }
-
-  return response.json() as Promise<T>;
-}
-
-/**
- * Upper bound on pages per project. It only guards against a server that keeps
- * returning fresh page tokens without ever reaching the end, so it sits far
- * above any real history (pages can be small or even empty).
- */
-export const MAX_PAGES = 20_000;
 
 interface FetchProjectTicketsParams {
   baseUrl: string;
@@ -210,69 +121,24 @@ async function fetchProjectPages(
     verbose,
   } = params;
 
-  let nextPageToken: string | undefined;
-  const seenPageTokens = new Set<string>();
-  const maxResults = 50;
-
   const sinceStr = formatJqlDate(since);
   const untilStr = formatJqlDate(until);
 
   // JQL to find the assignee's tickets within the date range
-  const assigneeClause = assignee
-    ? `"${assignee.replace(/["\\]/g, '\\$&')}"`
-    : 'currentUser()';
-  const jql = `project = "${project}" AND assignee = ${assigneeClause} AND created >= "${sinceStr}" AND created <= "${untilStr}" ORDER BY created DESC`;
+  const jql = `project = "${project}" AND ${assignedTo(assignee)} AND created >= "${sinceStr}" AND created <= "${untilStr}" ORDER BY created DESC`;
 
-  for (let page = 1; ; page++) {
-    if (page > MAX_PAGES) {
-      throw new Error(
-        `JIRA pagination error: no last page after ${MAX_PAGES} pages, so results are incomplete`,
-      );
-    }
+  const send = (path: string, options: RequestInit) => {
     spinner.text = `Fetching ${chalk.gray(instanceName)}/${chalk.cyan(project)}...`;
+    return jiraFetch<JiraSearchResponse>(
+      { baseUrl, email, token },
+      path,
+      options,
+    );
+  };
 
-    // Use POST to /rest/api/3/search/jql (the new endpoint)
-    const requestBody: {
-      jql: string;
-      maxResults: number;
-      fields: string[];
-      nextPageToken?: string;
-    } = {
-      jql,
-      maxResults,
-      fields: [
-        'summary',
-        'issuetype',
-        'status',
-        'created',
-        'resolutiondate',
-        'customfield_10016',
-        'description',
-      ],
-    };
-
-    if (nextPageToken) {
-      requestBody.nextPageToken = nextPageToken;
-    }
-
-    const response = await jiraFetch<JiraSearchResponse>({
-      baseUrl,
-      path: '/rest/api/3/search/jql',
-      email,
-      token,
-      options: {
-        method: 'POST',
-        body: JSON.stringify(requestBody),
-      },
-    });
-
-    // A page can be empty while more pages follow, so only the pagination
-    // fields below decide when to stop.
-    const issues = response.issues || [];
-
+  for await (const issues of searchIssues(send, jql, TICKET_FIELDS)) {
     for (const issue of issues) {
-      const fields = issue.fields;
-      if (!fields) {
+      if (!issue.fields) {
         counts.skipped++;
         continue;
       }
@@ -286,109 +152,22 @@ async function fetchProjectPages(
 
       spinner.text = `${chalk.gray(instanceName)}/${chalk.cyan(project)} - Fetching ${issue.key}...`;
 
-      // Extract story points (field ID varies by JIRA instance)
-      let storyPoints: number | null = null;
-      const storyPointsField = fields.customfield_10016;
-      if (typeof storyPointsField === 'number') {
-        storyPoints = storyPointsField;
-      }
-
-      const ticketData: JiraTicket = {
-        key: issue.key,
-        summary: fields.summary ?? '',
-        project,
-        org: instanceName,
-        issueType: fields.issuetype?.name ?? 'unknown',
-        status: fields.status?.name ?? 'unknown',
-        storyPoints,
-        url: `${baseUrl}/browse/${issue.key}`,
-        createdAt: fields.created ?? new Date().toISOString(),
-        resolvedAt: fields.resolutiondate ?? null,
-        linkedPRs: [],
-      };
-
-      const filePath = getTicketFilePath(
-        outputDir,
-        instanceName,
-        project,
-        issue.key,
+      writeMarkdownFile(
+        getTicketFilePath(outputDir, instanceName, project, issue.key),
+        toTicket(issue, { org: instanceName, project, baseUrl }),
+        toTicketBody(issue),
       );
-
-      // Get description as body
-      let body = '';
-      if (fields.description) {
-        // Handle Atlassian Document Format (ADF)
-        if (
-          typeof fields.description === 'object' &&
-          'content' in fields.description
-        ) {
-          body = extractTextFromAdf(fields.description);
-        } else if (typeof fields.description === 'string') {
-          body = fields.description;
-        }
-      }
-
-      writeMarkdownFile(filePath, ticketData, body);
       counts.written++;
 
       if (verbose) {
         spinner.stop();
-        console.log(`  ${chalk.green('✓')} ${issue.key}: ${fields.summary}`);
+        console.log(
+          `  ${chalk.green('✓')} ${issue.key}: ${issue.fields.summary}`,
+        );
         spinner.start();
       }
     }
-
-    // Use token-based pagination. A token already sent would fetch the same
-    // page again forever, and the pages after it are unreachable, so the
-    // project's results are incomplete.
-    if (response.isLast || !response.nextPageToken) break;
-    if (seenPageTokens.has(response.nextPageToken)) {
-      throw new Error(
-        `JIRA pagination error: the server repeated page token "${response.nextPageToken}" before the last page, so results are incomplete`,
-      );
-    }
-    seenPageTokens.add(response.nextPageToken);
-    nextPageToken = response.nextPageToken;
   }
-}
-
-/**
- * Extract plain text from Atlassian Document Format
- */
-function extractTextFromAdf(adf: unknown): string {
-  if (!adf || typeof adf !== 'object') return '';
-
-  const doc = adf as { content?: unknown[] };
-  if (!doc.content || !Array.isArray(doc.content)) return '';
-
-  const extractFromNode = (node: unknown): string => {
-    if (!node || typeof node !== 'object') return '';
-
-    const n = node as { type?: string; text?: string; content?: unknown[] };
-
-    if (n.type === 'text' && n.text) {
-      return n.text;
-    }
-
-    if (n.content && Array.isArray(n.content)) {
-      return n.content.map(extractFromNode).join('');
-    }
-
-    return '';
-  };
-
-  return doc.content
-    .map((node) => {
-      const text = extractFromNode(node);
-      const n = node as { type?: string };
-      // Add newlines after paragraphs and headings
-      if (n.type === 'paragraph' || n.type?.startsWith('heading')) {
-        return `${text}\n\n`;
-      }
-      return text;
-    })
-    .join('')
-    .trim();
 }
 
 interface FetchInstanceTicketsParams {

@@ -6,9 +6,10 @@ import { ConfigSchema } from '@config/schema';
 import { buildReportConfig } from '@core/config/report-config';
 import { RateLimitError } from '@core/github/errors';
 import { type Config, readAllTickets } from '@core/index';
+import { MAX_PAGES } from '@core/jira/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchJiraTickets, MAX_PAGES } from './jira.utils';
+import { fetchJiraTickets } from './jira.utils';
 
 // JIRA is the external system: each POST to /search/jql returns the next
 // canned response. A missed page silently drops tickets from the work log.
