@@ -208,6 +208,7 @@ export function applyAnswer(
     (p) => request.mode === 'new' || p.kept || stillUsed.has(p.id),
   );
 
+  const known = new Set(projects.map((p) => p.id));
   const byName = new Map(projects.map((p) => [p.name.toLowerCase(), p.id]));
   let next = Number(nextProjectId(choices).slice(1));
   for (const { name: rawName, about, records } of answer.projects) {
@@ -227,6 +228,12 @@ export function applyAnswer(
       });
     }
     put(records, id);
+    const project = projects.find((p) => p.id === id);
+    if (project && !known.has(id))
+      project.from = [
+        ...(project.from ?? []),
+        ...records.flatMap((n) => request.keys[n - 1] ?? []),
+      ];
   }
   for (const { id, records } of answer.existing) {
     const project = request.projects[Number(/^P(\d+)$/.exec(id)?.[1] ?? 0) - 1];

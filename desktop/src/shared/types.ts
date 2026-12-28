@@ -77,10 +77,12 @@ export interface Snapshot {
   gaps: string[];
   /** Records in the folder that name something that was left out */
   mentions: { key: string; of: string }[];
-  /** Projects whose name may come from something that was left out */
+  /** Projects the agent named after something that isn't in any more */
   unnamed: string[];
   /** About how many words the folder has */
   words: number;
+  /** Too long for one request, however short its texts are cut */
+  tooLong: boolean;
   /** A new suggestion is shown that has not replaced the old one yet */
   proposal: boolean;
   canUndo: boolean;

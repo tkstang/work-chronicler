@@ -76,7 +76,9 @@ function handle<T>(channel: string, work: (...args: unknown[]) => T): void {
 
 /** Save the folder where the person says, never over something else */
 async function saveFolder(revision: number): Promise<string | null> {
-  const { name, files } = work.handOver(revision);
+  // Before the person picks a place, and again after: much can change while
+  // that window is open
+  work.handOver(revision);
   const { canceled, filePaths } = await dialog.showOpenDialog({
     title: 'Save the folder in',
     buttonLabel: 'Save here',
@@ -84,6 +86,7 @@ async function saveFolder(revision: number): Promise<string | null> {
   });
   const [parent] = filePaths;
   if (canceled || !parent) return null;
+  const { name, files } = work.handOver(revision);
   for (let n = 1; ; n++) {
     const folder = join(parent, n === 1 ? name : `${name} (${n})`);
     try {

@@ -21,6 +21,7 @@ import {
   findMentions,
   findRecords,
   findUnnamed,
+  isTooLong,
 } from './folder';
 import {
   filterOf,
@@ -289,7 +290,14 @@ export class Session {
           const text = edit.text.replace(/\s+/g, ' ').trim().slice(0, 1000);
           if (text) said[edit.id] = text;
           else delete said[edit.id];
-          return { ...choices, said };
+          return {
+            ...choices,
+            said,
+            // What they said is about this project, so sorting keeps it
+            projects: choices.projects.map((p) =>
+              p.id === edit.id && text ? { ...p, kept: true } : p,
+            ),
+          };
         }
       }
     };
@@ -470,6 +478,7 @@ export class Session {
     const { person, period, periods, records, unreadable } = this.current();
     const shown = this.shown();
     const goes = mayGo(shown);
+    const folder = this.folder();
     const out = new Set(shown.out);
     return {
       people: this.people.map(({ id, name, note }) => ({ id, name, note })),
@@ -507,7 +516,8 @@ export class Session {
       gaps: this.gaps(shown),
       mentions: findMentions(records, shown),
       unnamed: findUnnamed(records, shown),
-      words: countWords(this.folder()),
+      words: countWords(folder),
+      tooLong: isTooLong(folder),
       sorted: this.isSorted(shown),
       proposal: this.proposal !== null,
       canUndo: this.before !== null && this.proposal === null,

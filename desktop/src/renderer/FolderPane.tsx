@@ -147,18 +147,38 @@ export function FolderPane({
   );
 }
 
-function Overview({ snapshot, rows, show, choose }: PaneProps) {
+function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
   const inside = snapshot.records.filter((r) => r.inFolder);
   const unnamed = rows.filter((r) => snapshot.unnamed.includes(r.id));
   const loose = rows.find((r) => r.id === 'none');
   const mentions = new Set(snapshot.mentions.map((m) => m.key)).size;
   const look = [
+    snapshot.tooLong && (
+      <Item
+        key="long"
+        title="This is too long for one request"
+        note="Leave out some projects, or save the folder for an agent that can open files."
+      />
+    ),
     ...unnamed.map((row) => (
       <Item
         key={row.id}
-        title={`“${row.name}” may be named after something you left out`}
-        note="The folder calls it by a number until you choose Rename and save a name."
-        action={<Link onClick={() => choose(row.id)}>Look</Link>}
+        title={`Is “${row.name}” all right as a name?`}
+        note="The agent named it when something that’s out now was still in. Until you say so, the folder calls it by a number."
+        action={
+          <>
+            <Link onClick={() => choose(row.id)}>Rename</Link>
+            <Button
+              aria-label={`Keep the name “${row.name}”`}
+              disabled={disabled}
+              onClick={() =>
+                edit({ type: 'rename', id: row.id, name: row.name })
+              }
+            >
+              Keep it
+            </Button>
+          </>
+        }
       />
     )),
     mentions > 0 && (

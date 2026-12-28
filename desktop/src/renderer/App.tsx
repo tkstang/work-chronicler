@@ -214,7 +214,7 @@ export function App() {
     (!snapshot.sorted && !asItIs) || (tab === 'sorting' && !snapshot.proposal);
   const row = rows.find((r) => r.id === chosen);
   const fresh = snapshot.records.filter(
-    (r) => r.status === 'in' && r.project === undefined,
+    (r) => r.inFolder && r.project === undefined,
   ).length;
   const locked = busy || snapshot.proposal;
   const nothing = !snapshot.records.some((r) => r.inFolder);

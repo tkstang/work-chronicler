@@ -241,6 +241,13 @@ test('leaves things out, finds them and hands the folder over', async () => {
   await expect(folder.getByText('1 record, 0 in the folder')).toBeVisible();
   await shot('2-find');
 
+  // The agent named the project when that record was still in
+  await tab(/^Folder/).click();
+  await page
+    .getByRole('button', { name: 'Keep the name “New checkout”' })
+    .click();
+  await expect(folder.getByText('all right as a name')).toBeHidden();
+
   await page.locator('[aria-pressed]', { hasText: 'New checkout' }).click();
   await page
     .getByLabel('What you did in “Test the checkout, step 1”')
@@ -291,6 +298,20 @@ test('leaves things out, finds them and hands the folder over', async () => {
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toContain(checkout);
   expect(copied).toContain('Write: a self-review');
+
+  // A filter that is saved while that window is open counts too
+  await app.evaluate(
+    ({ dialog }, [path, filtered]) => {
+      dialog.showOpenDialog = () => {
+        process.getBuiltinModule('node:fs').mkdirSync(filtered);
+        return Promise.resolve({ canceled: false, filePaths: [path] });
+      };
+    },
+    [home, join(ws.mine, 'filtered')] as const,
+  );
+  await page.getByRole('button', { name: 'Save folder' }).click();
+  await expect(page.getByText('Your saved filter has changed')).toBeVisible();
+  expect(existsSync(join(home, 'mara Q3 2026 (3)'))).toBe(false);
   expect(errors).toEqual([]);
 });
 

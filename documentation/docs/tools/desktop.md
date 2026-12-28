@@ -48,7 +48,7 @@ the last change. After a later fetch or import, choose **Read the log again**, t
 **See what's new** and **Sort into projects**: new records can join the projects you
 have.
 
-**Sort everything again** leaves alone what you renamed, merged or moved, and
+**Sort everything again** leaves alone what you renamed, merged, moved, described or left out, and
 shows its result before it replaces anything.
 
 ## Choose what goes in the folder
@@ -61,20 +61,21 @@ it and of every later request.
 - **Everything with a word in it:** search in **Find**, then leave it all out.
 
 **Left out** lists all of it, with a way to put it back. It also shows records in the
-folder that name something you left out by number, link or title. Other wording is not
-caught, so use **Find** for names that matter.
+folder that name something that isn't in it, by number, link or title. Other wording
+is not caught, so use **Find** for names that matter.
 
 For each record you can say what you did: delivered, reviewed, helped or background.
-Open work and Google Docs start as not confirmed, because the log can't tell. You can
+Open work, tickets and Google Docs start as not confirmed, because the log can't tell. You can
 also describe your part in a project in a sentence, and the agent gets your words.
 
-If a project's name may come from something you left out, the folder calls it by a
-number until you save a name yourself.
+Your agent names projects after the records in them. Once one of those is left out, the
+folder calls the project by a number until you keep or change its name.
 
 ## Hand it over
 
 **As sent** shows every file word for word. Long descriptions, messages and documents
-are cut short, more so in a full quarter, so that it all fits in one request.
+are cut short, more so in a full quarter, to fit in one request. If that isn't enough,
+the app says so.
 
 - **Save folder** writes the files where you choose, for an agent that can open files.
   Point it at `START-HERE.md`.

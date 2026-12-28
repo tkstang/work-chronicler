@@ -135,6 +135,7 @@ export function addDocument(
       source: 'google-docs',
       sourceAccount: 'mara',
       sourceId,
+      url: `https://docs.example.com/d/${sourceId}/edit`,
       occurredAt: '2026-08-20T09:00:00Z',
       capturedAt: read,
       subject: { kind: 'ic' },
@@ -148,6 +149,27 @@ export function addDocument(
     },
     text,
   );
+}
+
+export function addTicket(
+  workLog: string,
+  key: string,
+  summary: string,
+  status = 'Done',
+): void {
+  const [project] = key.split('-') as [string];
+  file(join(workLog, 'jira/acorn', project, `${key}.md`), {
+    key,
+    summary,
+    project,
+    org: 'acorn',
+    issueType: 'Task',
+    status,
+    storyPoints: null,
+    url: `https://acorn.example.com/browse/${key}`,
+    createdAt: '2026-07-01T09:00:00Z',
+    resolvedAt: '2026-07-25T09:00:00Z',
+  });
 }
 
 export interface Workspace {

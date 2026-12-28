@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import {
   addDocument,
   addMessage,
   addReview,
+  addTicket,
   makeWorkspace,
   type Workspace,
 } from '../../test-support/workspace';
@@ -108,61 +109,88 @@ describe('what was left out', () => {
   });
 
   it('is listed where another record names it', async () => {
-    addChange(ws.mine, 1, 'Redwood pricing table');
+    addChange(ws.mine, 1, 'Blue Kite');
+    addChange(ws.mine, 8, 'Hidden by the filter');
     addDocument(ws.mine, 'Plan for the redwood launch', 'Private');
     addReview(ws.mine, 7, 'Add a rounding helper', ['2026-07-20T10:00:00Z']);
-    addChange(ws.mine, 2, 'Undo a change', { body: 'Reverts #1.' });
-    addChange(ws.mine, 3, 'Same number elsewhere', {
-      repo: 'other',
-      body: 'Fixes #1',
-    });
-    addMessage(ws.mine, 1, 'See https://github.com/Acorn/shop/pull/1/files.');
-    addMessage(ws.mine, 2, 'I shared the plan for the Redwood launch today');
-    addMessage(ws.mine, 3, 'acorn/shop#7 is ready');
-    const session = await sorted({ All: '|' });
-    const snapshot = await session.open();
-    expect(snapshot.mentions).toEqual([]);
-
-    leaveOut(session, snapshot, 'Redwood pricing');
-    leaveOut(session, snapshot, 'Plan for');
-    const { records, mentions } = leaveOut(session, snapshot, 'rounding');
-    const title = (key: string) => records.find((r) => r.key === key)?.title;
-    expect(mentions.map((m) => [title(m.key), m.of]).sort()).toEqual([
+    addTicket(ws.mine, 'SHOP-12', 'Round the tips');
+    const names: [string, string][] = [
+      ['Undo a change, #1', 'Blue Kite'],
+      ['See https://github.com/Acorn/shop/pull/1/files.', 'Blue Kite'],
+      ['Revert Blue Kite', 'Blue Kite'],
+      ['Follows #8', 'Hidden by the filter'],
       [
-        'I shared the plan for the Redwood launch today',
+        'I shared the plan for the Redwood launch',
         'Plan for the redwood launch',
       ],
       [
-        'See https://github.com/Acorn/shop/pull/1/files.',
-        'Redwood pricing table',
+        'At https://docs.example.com/d/doc-27/edit?tab=1',
+        'Plan for the redwood launch',
       ],
-      ['Undo a change', 'Redwood pricing table'],
       ['acorn/shop#7 is ready', 'Add a rounding helper'],
-    ]);
+      ['Can somebody round the tips', 'SHOP-12 Round the tips'],
+      ['Done with SHOP-12', 'SHOP-12 Round the tips'],
+    ];
+    names.forEach(([title], i) => addChange(ws.mine, 100 + i, title));
+    addChange(ws.mine, 200, 'Same number elsewhere, #1', { repo: 'other' });
+    cpSync(ws.mine, join(ws.root, 'copy'), { recursive: true });
+    renameSync(join(ws.root, 'copy'), join(ws.mine, 'filtered'));
+    rmSync(join(ws.mine, 'filtered/pull-requests/acorn/shop/2026-07-15_8.md'));
+    const session = new Session(() => Promise.reject(new Error('never')));
+    const snapshot = await session.open();
+    expect(snapshot.mentions).toHaveLength(1);
+
+    for (const title of ['Plan for', 'Add a rounding', 'SHOP-12 Round'])
+      leaveOut(session, snapshot, title);
+    const { records, mentions } = session.edit({
+      type: 'leave-out',
+      keys: ['change:acorn/shop#1'],
+      out: true,
+    });
+    const title = (key: string) => records.find((r) => r.key === key)!.title;
+    expect(mentions.map((m) => [title(m.key), m.of]).sort()).toEqual(
+      names.sort(),
+    );
   });
 
-  it('is not in the folder as a project name, until the person types one', async () => {
+  it('is not in the folder as a project name, until the person keeps it', async () => {
     addChange(ws.mine, 1, 'Split payments');
-    addChange(ws.mine, 2, 'Talks with Redwood about payments');
-    const session = await sorted({ 'Redwood payments': 'payments' });
-    const snapshot = await session.open();
-    expect(everything(session)).toContain('Redwood');
+    // The name comes from the channel, and no word of it is in a title
+    addMessage(ws.mine, 1, 'Split is ready', { channel: 'red-fox' });
+    const session = await sorted({ 'Red Fox': 'Split', Other: 'Nothing' });
+    await session.open();
+    expect(everything(session)).toContain('Red Fox');
 
-    expect(leaveOut(session, snapshot, 'Redwood').unnamed).toEqual(['p1']);
-    expect(everything(session)).not.toMatch(/redwood/i);
+    const place = 'slack|T0ACORN/C0RED-FOX';
+    expect(session.edit({ type: 'tick', place, on: false }).unnamed).toEqual([
+      'p1',
+    ]);
+    expect(everything(session)).not.toMatch(/red.fox/i);
     expect(file(session, 'evidence/project-1.md')).toContain('Split payments');
 
-    session.edit({ type: 'rename', id: 'p1', name: 'Payments for Redwood' });
-    expect(session.folder().at(-1)?.path).toBe(
-      'evidence/payments-for-redwood.md',
-    );
+    session.edit({ type: 'rename', id: 'p1', name: 'Red Fox' });
+    expect(session.folder().at(-1)?.path).toBe('evidence/red-fox.md');
+  });
+
+  it('counts as left out of a name after it moved', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Split Redwood');
+    addChange(ws.mine, 3, 'Retry receipts');
+    const session = await sorted({
+      'Redwood bills': 'Split',
+      Receipts: 'Retry',
+    });
+    const snapshot = await session.open();
+    const key = keyOf(snapshot, 'Redwood');
+    session.edit({ type: 'move', key, to: 'p2' });
+    leaveOut(session, snapshot, 'Redwood');
+    expect(everything(session)).not.toMatch(/redwood/i);
   });
 
   it('does not pass to a new project that takes its place', async () => {
     addChange(ws.mine, 1, 'Split payments');
     const session = await sorted({ Payments: 'Split' });
     const snapshot = await session.open();
-    session.edit({ type: 'say', id: 'p1', text: 'I led this' });
     session.edit({ type: 'row', id: 'p1', on: false });
     const key = keyOf(snapshot, 'Split');
     session.edit({ type: 'move', key, to: null });
@@ -172,7 +200,6 @@ describe('what was left out', () => {
     expect(file(session, 'evidence/new-project.md')).toContain(
       'Split payments',
     );
-    expect(JSON.stringify(session.folder())).not.toContain('I led this');
   });
 });
 
@@ -185,6 +212,8 @@ describe('the folder', () => {
     addReview(ws.mine, 7, 'Split refunds', ['2026-07-20T10:00:00Z']);
     addDocument(ws.mine, 'Split plan', 'How it works');
     addMessage(ws.mine, 1, 'Split with Joss today');
+    // Closed, but nobody did it
+    addTicket(ws.mine, 'SHOP-9', 'Split drinks', 'Canceled');
     const session = await sorted({ Payments: 'Split' });
     const snapshot = await session.open();
     session.edit({
@@ -215,12 +244,13 @@ In mara’s own words: I led it. Joss did tips.
 ## Not confirmed
 
 - [4] 2026-07-15, change, acorn/shop, open: Split tips
-- [5] 2026-08-20, document, Google Docs, owned: Split plan
+- [5] 2026-07-25, ticket, SHOP, Canceled: SHOP-9 Split drinks
+- [6] 2026-08-20, document, Google Docs, owned: Split plan
   How it works
 `,
     );
     expect(file(session, 'index.md')).toContain(
-      '- evidence/payments.md: Payments. 1 delivered, 1 reviewed, 1 helped, 2 not confirmed',
+      '- evidence/payments.md: Payments. 1 delivered, 1 reviewed, 1 helped, 3 not confirmed',
     );
   });
 
@@ -244,18 +274,30 @@ In mara’s own words: I led it. Joss did tips.
     expect(request).not.toContain('secret-plans');
   });
 
-  it('cuts texts shorter when there are too many for one request', async () => {
+  it('cuts texts shorter until everything fits in one request', async () => {
     const body = 'word '.repeat(200);
-    addChange(ws.mine, 1, 'Split payments', { body });
-    const few = await sorted({ Payments: 'Split' });
-    expect(JSON.stringify(few.folder()).length).toBeGreaterThan(900);
+    addMessage(ws.mine, 1, body);
+    const few = new Session(() => Promise.reject(new Error('never')));
+    const { revision } = await few.open();
+    expect(few.handOver(revision).text).toContain(body.trim());
 
-    for (let n = 2; n <= 900; n++)
-      addChange(ws.mine, n, `Split payments ${n}`, { body });
-    const many = await sorted({ Payments: 'Split' });
-    const text = file(many, 'evidence/payments.md')!;
+    for (let n = 2; n <= 2400; n++) addMessage(ws.mine, n, body);
+    const many = new Session(() => Promise.reject(new Error('never')));
+    const snapshot = await many.open();
+    expect(snapshot.tooLong).toBe(false);
+    const { text } = many.handOver(snapshot.revision);
     expect(text.length).toBeLessThan(400_000);
-    expect(text).toContain('[900]');
+    expect(text).toContain('[2400]');
+  });
+
+  it('keeps what the person said when everything is sorted again', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Retry receipts');
+    const session = await sorted({ Payments: 'Split', Receipts: 'Retry' });
+    session.edit({ type: 'say', id: 'p1', text: 'I led this' });
+    await session.sort(session.preview('all').id, 'codex');
+    session.settle(true);
+    expect(file(session, 'evidence/payments.md')).toContain('I led this');
   });
 
   it('is only handed over as it was shown', async () => {

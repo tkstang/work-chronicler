@@ -31,8 +31,10 @@ const ChoicesSchema = z.strictObject({
       about: z.string(),
       /** Renamed or merged by the person: sorting again leaves it alone */
       kept: z.boolean(),
-      /** The person typed this name, so nothing left out can be behind it */
+      /** The person chose this name, so it may be used whatever is left out */
       named: z.boolean().default(false),
+      /** The records the agent named it after */
+      from: z.array(z.string()).optional(),
     }),
   ),
   /** Record key to project ID, `routine`, or null for "no project yet" */

@@ -30,14 +30,15 @@ const CREDITS: [Credit | null, string][] = [
 
 /**
  * What the person did, unless they said otherwise. Owning a document isn't
- * writing it, and work that isn't finished isn't delivered.
+ * writing it, work that isn't finished isn't delivered, and a ticket can be
+ * closed because nobody will do it.
  */
 export function creditOf(record: LogRecord, choices: Choices): Credit | null {
   const chosen = choices.credit[record.key];
   if (chosen !== undefined) return chosen;
   if (record.kind === 'review') return 'reviewed';
   if (record.kind === 'message') return 'background';
-  return record.done ? 'delivered' : null;
+  return record.kind === 'change' && record.done ? 'delivered' : null;
 }
 
 const longDay = (date: string) =>
@@ -88,55 +89,52 @@ export function findGaps(
   return gaps;
 }
 
-const wordsIn = (text: string) =>
-  text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
-
 /**
- * Projects whose name may repeat something that was left out: a word of it
- * is in a record that was once sent for sorting and is out now, and nowhere
- * in what still goes. A name the person typed is theirs to use.
+ * Projects whose name may repeat something that was left out: the agent
+ * named them after records that aren't all in any more. Only those that
+ * still have something in the folder. No wording can show
+ * that a name is safe, so only the person can.
  */
 export function findUnnamed(records: LogRecord[], choices: Choices): string[] {
-  const goes = mayGo(choices);
-  const gone = new Set<string>();
-  const still = new Set<string>();
-  for (const record of records) {
-    const into = goes(record)
-      ? still
-      : choices.placed[record.key] === undefined
-        ? null
-        : gone;
-    if (into)
-      for (const word of wordsIn(`${record.title} ${record.text}`))
-        into.add(word);
-  }
+  const inside = new Set(records.filter(mayGo(choices)).map((r) => r.key));
+  const used = new Set([...inside].map((key) => choices.placed[key]));
   return choices.projects
-    .filter(
-      (project) =>
-        !project.named &&
-        wordsIn(project.name).some((w) => gone.has(w) && !still.has(w)),
-    )
+    .filter((project) => {
+      if (project.named || !used.has(project.id)) return false;
+      const from =
+        project.from ??
+        Object.keys(choices.placed).filter(
+          (key) => choices.placed[key] === project.id,
+        );
+      return from.some((key) => !inside.has(key));
+    })
     .map((project) => project.id);
 }
 
-/** `org/repo#12` or `PROJ-12`, as other records would name it */
-const nameOf = (record: LogRecord): string | null => {
-  if (record.source === 'github') return record.key.replace(/^[a-z]+:/, '');
-  if (record.kind === 'ticket') return record.key.replace(/^.*\//, '');
-  return null;
-};
+/** An address without what only says how to show the page */
+const plainLink = (url: string): string =>
+  normalizePullRequestUrl(url) ??
+  url
+    .replace(/[?#].*$/, '')
+    .replace(/\/u\/\d+\//, '/')
+    .replace(/\/(?:edit|view|preview|mobilebasic)?\/*$/, '')
+    .toLowerCase();
 
-/** Everything a text names by number or link */
+/** What other records would call it: `org/repo#12`, `PROJ-12`, its address */
+function namesOf(record: LogRecord): string[] {
+  const names = record.url ? [plainLink(record.url)] : [];
+  if (record.source === 'github')
+    names.push(record.key.replace(/^[a-z]+:/, ''));
+  if (record.kind === 'ticket') names.push(record.key.replace(/^.*\//, ''));
+  return names;
+}
+
+/** Everything a text names by number or address */
 function namedIn(record: LogRecord): Set<string> {
   const text = `${record.title} ${record.text}`;
   const names = new Set<string>();
-  for (const [url] of text.matchAll(/https?:\/\/[^\s<>()[\]"']+/g)) {
-    const path = normalizePullRequestUrl(url.replace(/[.,;:!?]+$/, ''));
-    if (path) {
-      const [, , , org, repo, , number] = path.split('/');
-      names.add(`${org}/${repo}#${number}`);
-    }
-  }
+  for (const [url] of text.matchAll(/https?:\/\/[^\s<>()[\]"'|]+/g))
+    names.add(plainLink(url.replace(/[.,;:!?]+$/, '')));
   for (const [, repo, number] of text.matchAll(
     /(?:^|[^\w./-])((?:[\w-]+\/[\w.-]+)?)#(\d+)\b/g,
   )) {
@@ -150,11 +148,11 @@ function namedIn(record: LogRecord): Set<string> {
 }
 
 /** Shorter titles than this are ordinary words */
-const MIN_NAME = 12;
+const MIN_TITLE = 6;
 
 /**
- * Records in the folder that name one that was left out, by number, link or
- * title. It can't catch a paraphrase.
+ * Records in the folder that name one that isn't in it, by number, address
+ * or title. It can't catch other wording.
  */
 export function findMentions(
   records: LogRecord[],
@@ -164,36 +162,40 @@ export function findMentions(
   const out = new Set(choices.out);
   const gone = records.filter(
     (r) =>
-      !r.hidden &&
       !goes(r) &&
       // Dependency updates are set aside, not kept secret
       (out.has(r.key) || rowOf(r.key, choices) !== ROUTINE),
   );
   if (gone.length === 0) return [];
-  const byName = new Map<string, LogRecord>();
-  for (const record of gone) {
-    const name = nameOf(record);
-    if (name) byName.set(name, record);
-  }
+  const byName = new Map(
+    gone.flatMap((r) => namesOf(r).map((name) => [name, r] as const)),
+  );
   const inside = records.filter(goes).map((record) => ({
     record,
-    own: nameOf(record),
+    own: new Set(namesOf(record)),
     text: `${record.title} ${record.text}`.toLowerCase(),
   }));
   const all = inside.map((r) => r.text).join('\n');
-  const titles = [
-    ...new Set(gone.filter((r) => r.kind !== 'message').map((r) => r.title)),
-  ].filter((t) => t.length >= MIN_NAME && all.includes(t.toLowerCase()));
+  const titles = new Map<string, string>();
+  for (const { kind, title } of gone) {
+    if (kind === 'message') continue;
+    // A ticket's title starts with its key, which has been looked for
+    const words = (kind === 'ticket' ? title.replace(/^\S+ /, '') : title)
+      .toLowerCase()
+      .trim();
+    if (words.length >= MIN_TITLE && all.includes(words))
+      titles.set(words, title);
+  }
 
   const mentions: { key: string; of: string }[] = [];
   for (const { record, own, text } of inside) {
     const of = new Set<string>();
     for (const name of namedIn(record)) {
-      const hit = name === own ? undefined : byName.get(name);
+      const hit = own.has(name) ? undefined : byName.get(name);
       if (hit) of.add(hit.title);
     }
-    for (const title of titles)
-      if (text.includes(title.toLowerCase())) of.add(title);
+    for (const [words, title] of titles)
+      if (text.includes(words)) of.add(title);
     for (const title of of) mentions.push({ key: record.key, of: title });
   }
   return mentions;
@@ -241,7 +243,7 @@ export interface FolderInput {
  */
 const MAX_CHARACTERS = 400_000;
 /** The first share of every text that fits is used */
-const SHARES = [1, 0.5, 0.25, 0.125];
+const SHARES = [1, 0.5, 0.25, 0.125, 0.05];
 
 /**
  * The folder an agent gets: the request, an index, and one file per project.
@@ -252,11 +254,14 @@ export function buildFolder(input: FolderInput): FolderFile[] {
   let files: FolderFile[] = [];
   for (const share of SHARES) {
     files = write(input, share);
-    const size = files.reduce((sum, { text }) => sum + text.length, 0);
-    if (size <= MAX_CHARACTERS) break;
+    if (!isTooLong(files)) break;
   }
   return files;
 }
+
+/** Whether it is more than one request should hold, as short as it gets */
+export const isTooLong = (files: FolderFile[]): boolean =>
+  asOneText(files).length > MAX_CHARACTERS;
 
 const shorten = ({ kind, text }: LogRecord, share: number): string =>
   kind === 'ticket' ? text : oneLine(text, MAX_TEXT[kind] * share);
