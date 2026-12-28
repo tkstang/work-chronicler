@@ -91,7 +91,8 @@ export async function* readMessages(
       );
       cursor = next;
       // The last page there can be is full: whatever it says, there may be more
-      const cut = page === MAX_PAGES - 1 && messages.length === PAGE_SIZE;
+      const cut =
+        page === MAX_PAGES - 1 && messages.length + unreadable === PAGE_SIZE;
       yield { messages: fresh, unreadable, at: cursor || cut ? last : to };
       if (!cursor && !cut) return;
     }
@@ -253,6 +254,7 @@ export class SlackReader implements SourceReader {
     const save = (finished: boolean) =>
       saveRead(person, 'slack', period, { finished, missed, problems: [] });
 
+    let at = 0;
     const link = await this.open(signal);
     try {
       const user = await this.whose(link, settings.user);
@@ -268,10 +270,13 @@ export class SlackReader implements SourceReader {
             if (typeof made === 'string') continue;
             const { record, body } = made;
             const place = `#${channel.name}`;
-            if (stored.get(record.sourceId) === contentOf(record, body)) {
+            const have = stored.get(record.sourceId);
+            if (have?.content === contentOf(record, body)) {
               count(place);
               continue;
             }
+            // A new reply doesn't make it another message
+            if (have?.body === body) record.updatedAt = have.updatedAt;
             // One that an import would refuse must not stop the others
             const refused = checkSourceRules(
               record,
@@ -286,7 +291,8 @@ export class SlackReader implements SourceReader {
               });
           }
           if (batch.length >= BATCH) store();
-          tell(i + (page.at - range.from) / (range.to - range.from));
+          at = i + (page.at - range.from) / (range.to - range.from);
+          tell(at);
         }
         store();
         tell(i + 1);
@@ -295,6 +301,7 @@ export class SlackReader implements SourceReader {
     } catch (error) {
       // What was read so far is kept, whatever stopped it
       store();
+      tell(at);
       throw error;
     } finally {
       link.close();
@@ -364,11 +371,17 @@ const contentOf = (
 ): string => serializeImportedRecord(record as ImportedRecord, body).toString();
 
 /** What the log has already, so that reading again only stores what is new */
-const storedMessages = (workLog: string): Map<string, string> =>
+const storedMessages = (
+  workLog: string,
+): Map<string, { content: string; body: string; updatedAt: string | null }> =>
   new Map(
     scanImportedRecords(workLog).records.map(({ frontmatter, body }) => [
       frontmatter.sourceId,
-      contentOf(frontmatter, body),
+      {
+        content: contentOf(frontmatter, body),
+        body,
+        updatedAt: frontmatter.updatedAt,
+      },
     ]),
   );
 

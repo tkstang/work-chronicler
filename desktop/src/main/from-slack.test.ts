@@ -170,7 +170,8 @@ describe('reading', () => {
     await expect(read((now) => seen.push(now))).rejects.toMatchObject({
       problem: { title: 'The log is being changed' },
     });
-    expect(seen.map(({ counts }) => counts)).toEqual([{}]);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const { counts } of seen) expect(counts).toEqual({});
   });
 
   it('leaves alone when an import skill says a message was edited', async () => {
@@ -186,6 +187,10 @@ describe('reading', () => {
       ),
     );
     await read();
+    expect(readFileSync(file, 'utf-8')).toContain('2026-07-02T00:00:00Z');
+    messages[0]!.replies = 3;
+    await read();
+    expect(readFileSync(file, 'utf-8')).toContain('replyCount: 3');
     expect(readFileSync(file, 'utf-8')).toContain('2026-07-02T00:00:00Z');
   });
 
@@ -213,6 +218,19 @@ describe('reading', () => {
     }));
     expect(await read()).toMatchObject({ counts: { message: 450 } });
     expect(new Set(asked.map(({ from }) => from)).size).toBe(2);
+    // One that can't be read on its last page doesn't make it the last
+    const search = link.search;
+    let page = 0;
+    vi.spyOn(link, 'search').mockImplementation(async (what) => {
+      const answer = await search(what);
+      page += 1;
+      return page === 20 ? answer.replace('Message_ts:', 'Sent:') : answer;
+    });
+    expect(await read()).toMatchObject({
+      counts: { message: 449 },
+      missed: 1,
+    });
+    vi.restoreAllMocks();
     expect((await open()).records).toHaveLength(450);
     // Again: nothing twice, and nothing written that hasn't changed
     const folder = join(ws.mine, 'messages/slack');
@@ -235,9 +253,11 @@ describe('reading', () => {
     meanwhile = () => {
       if (asked.length === 3) setup.stop();
     };
-    await expect(read()).rejects.toMatchObject({
+    const seen: ReadProgress[] = [];
+    await expect(read((now) => seen.push(now))).rejects.toMatchObject({
       problem: { kind: 'cancelled' },
     });
+    expect(seen.at(-1)?.counts).toEqual({ message: 40 });
     const { records, gaps } = await open();
     expect(records).toHaveLength(40);
     expect(gaps.join()).toContain('Slack: reading stopped before the end');
@@ -366,6 +386,7 @@ it('turns Slack’s markup into what was typed', () => {
         '<mailto:joss@example.com|joss> <tel:+100|call>',
         '<<https://example.com/spec>>',
         'Ask <https://acorn.slack.com/team/U0JOSS|Joss Pell>, please',
+        'Or <slack://user?team=T0ACORN&amp;id=U0JOSS|Joss> directly',
       ].join('\n'),
     ),
   ).toBe(
@@ -375,6 +396,7 @@ it('turns Slack’s markup into what was typed', () => {
       '(email) (phone)',
       'https://example.com/spec',
       'Ask @someone, please',
+      'Or @someone directly',
     ].join('\n'),
   );
 });
@@ -393,6 +415,9 @@ it.each([
   'token: abcdef',
   '{"apiKey": "abc"}',
   'Password for staging is hunter2',
+  'Password for staging is sunflower',
+  'The password is x.',
+  'The passcode is 1234',
 ])('knows a secret: %s', (text) => {
   expect(hasSecret(text)).toBe(true);
 });
@@ -403,6 +428,9 @@ it.each([
   'See https://example.com/a:b@c',
   'The token bucket works now',
   'The password issue is fixed',
+  'The password for staging is wrong',
+  'The password is in the vault',
+  'The password is required now',
   'The new password page is live',
   'The secret is patience',
 ])('lets ordinary words through: %s', (text) => {
