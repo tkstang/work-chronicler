@@ -1,4 +1,10 @@
-import type { RecordKind, Source, ViewRecord } from '../shared/types';
+import type {
+  Mark,
+  RecordKind,
+  Snapshot,
+  Source,
+  ViewRecord,
+} from '../shared/types';
 
 const KINDS: Record<RecordKind, [string, string]> = {
   change: ['change', 'changes'],
@@ -20,6 +26,30 @@ export const kindWord = (kind: RecordKind) => KINDS[kind][0];
 /** "1,204 records" */
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** "1 record and 2 files" */
+export const countBoth = (records: number, files: number) =>
+  [
+    (records > 0 || files === 0) && count(records, 'record'),
+    files > 0 && count(files, 'file'),
+  ]
+    .filter(Boolean)
+    .join(' and ');
+
+/** Whose work a file is. A review of somebody else isn't about "I". */
+export function markWords(
+  mark: Mark,
+  { people, personId }: Pick<Snapshot, 'people' | 'personId'>,
+): string {
+  const who = personId.startsWith('own:')
+    ? 'I'
+    : (people.find((p) => p.id === personId)?.name ?? 'They');
+  return {
+    wrote: `${who} wrote it`,
+    contributed: `${who} contributed`,
+    background: 'Background',
+  }[mark];
+}
 
 /** "131 changes, 14 reviews" */
 export function summarize(records: ViewRecord[]): string {

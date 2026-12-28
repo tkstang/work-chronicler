@@ -24,6 +24,7 @@ import {
   saveDraft,
   withoutReferences,
 } from './drafts';
+import type { ReadFile } from './files';
 import {
   asOneText,
   buildFolder,
@@ -31,8 +32,8 @@ import {
   creditOf,
   findGaps,
   findMentions,
-  findRecords,
   findUnnamed,
+  findWords,
   isTooLong,
 } from './folder';
 import {
@@ -214,13 +215,8 @@ export class Session {
   }
 
   edit(edit: Edit): Snapshot {
+    this.checkSettled();
     const { choices, records } = this.current();
-    if (this.proposal) {
-      throw new ProblemError(
-        'Pick one first',
-        'Use the new suggestion or keep what you had, then make changes.',
-      );
-    }
     const project = (id: string) => {
       const found = choices.projects.find((p) => p.id === id);
       if (!found) throw new ProblemError('That project isn’t there any more');
@@ -317,9 +313,13 @@ export class Session {
               : [...new Set([...choices.off, edit.place])],
           };
         case 'leave-out': {
+          const named = new Set(edit.keys);
           const keys = new Set(edit.keys.filter((key) => known.has(key)));
           return {
             ...choices,
+            files: choices.files.map((file) =>
+              named.has(file.id) ? { ...file, inFolder: !edit.out } : file,
+            ),
             out: edit.out
               ? [...new Set([...choices.out, ...keys])]
               : choices.out.filter((key) => !keys.has(key)),
@@ -359,6 +359,18 @@ export class Session {
               .trim()
               .slice(0, 10_000),
           };
+        case 'mark':
+          return {
+            ...choices,
+            files: choices.files.map((file) =>
+              file.id === edit.id ? { ...file, mark: edit.mark } : file,
+            ),
+          };
+        case 'remove-file':
+          return {
+            ...choices,
+            files: choices.files.filter((file) => file.id !== edit.id),
+          };
         case 'seen':
           // Only what is on show: something that is out now and comes back
           // later still needs a look
@@ -373,6 +385,45 @@ export class Session {
     };
     const changed = change();
     if (changed !== choices) this.replace(changed);
+    return this.snapshot();
+  }
+
+  /** Whose log is open, and which quarter of it */
+  where(): string {
+    const { person, period } = this.current();
+    return `${person.id} ${period}`;
+  }
+
+  /**
+   * Keep files that were read for a quarter, apart from its folder.
+   *
+   * @throws {ProblemError} When another quarter was opened since
+   */
+  addFiles(where: string, read: ReadFile[]): Snapshot {
+    if (where !== this.where())
+      throw new ProblemError(
+        'The files weren’t added',
+        'You went to another person or quarter in the meantime. Add them again where they belong.',
+      );
+    this.checkSettled();
+    if (read.length === 0) return this.snapshot();
+    const { choices } = this.current();
+    const last = Math.max(
+      0,
+      ...choices.files.map(({ id }) => Number(id.replace('file:', ''))),
+    );
+    this.replace({
+      ...choices,
+      files: [
+        ...choices.files,
+        ...read.map((file, i) => ({
+          ...file,
+          id: `file:${last + 1 + i}`,
+          mark: 'background' as const,
+          inFolder: false,
+        })),
+      ],
+    });
     return this.snapshot();
   }
 
@@ -518,7 +569,10 @@ export class Session {
     const { files } = this.handOver(revision);
     const { person, period, records, choices } = this.current();
     if (this.running) throw new ProblemError('It’s already busy');
-    if (!records.some(mayGo(choices)))
+    if (
+      !records.some(mayGo(choices)) &&
+      !choices.files.some((file) => file.inFolder)
+    )
       throw new ProblemError('The folder is empty');
     if (this.fresh(choices).length > 0)
       throw new ProblemError(
@@ -550,7 +604,7 @@ export class Session {
   }
 
   find(words: string): Found[] {
-    return findRecords(this.current().records, words);
+    return findWords(this.current().records, this.shown().files, words);
   }
 
   /** The address of a record in this quarter */
@@ -566,6 +620,14 @@ export class Session {
   /** The choices the window shows: a suggestion, while there is one */
   private shown(): Choices {
     return this.proposal ?? this.current().choices;
+  }
+
+  private checkSettled(): void {
+    if (this.proposal)
+      throw new ProblemError(
+        'Pick one first',
+        'Use the new suggestion or keep what you had, then make changes.',
+      );
   }
 
   private checkFilter(): void {
@@ -650,6 +712,10 @@ export class Session {
       rowsOut: shown.rowsOut,
       said: shown.said,
       questions: shown.questions,
+      files: shown.files.map(({ text, ...file }) => ({
+        ...file,
+        words: countWords([{ path: '', text }]),
+      })),
       fresh: this.fresh(shown),
       drafts: listDrafts(person, period),
       gaps: this.gaps(shown),

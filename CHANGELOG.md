@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads what is new. It uses the command line's profile and settings.
 - The Mac app shows and changes the list of Slack channels that messages may
   come from, the same one as `slack channels`.
+- The Mac app takes files you add by hand, such as goals or a past review: text,
+  Markdown, RTF, Word and HTML. Each is marked as yours, shared or background,
+  and stays apart until you tick it into the folder.
 
 ### Changed
 

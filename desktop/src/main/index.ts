@@ -13,8 +13,15 @@ import {
 } from 'electron';
 import { z } from 'zod';
 
-import type { AgentName, Agents, Reply } from '../shared/types';
+import {
+  type AgentName,
+  type Agents,
+  type FilesAdded,
+  MARKS,
+  type Reply,
+} from '../shared/types';
 import { askAgent, findAgents, killAgents } from './agent';
+import { readFiles } from './files';
 import { ProblemError } from './problem';
 import { Session } from './session';
 import { chooseAgent, chosenAgent } from './settings';
@@ -59,6 +66,8 @@ const EditSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('say'), id: Id, text: Id }),
   z.strictObject({ type: z.literal('ask'), text: z.string().max(20_000) }),
+  z.strictObject({ type: z.literal('mark'), id: Id, mark: z.enum(MARKS) }),
+  z.strictObject({ type: z.literal('remove-file'), id: Id }),
   z.strictObject({ type: z.literal('seen') }),
 ]);
 
@@ -120,6 +129,19 @@ async function saveFolder(revision: number): Promise<string | null> {
   }
 }
 
+/** The window learns what they are called, never where they are */
+async function addFiles(): Promise<FilesAdded | null> {
+  const where = work.where();
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Add files',
+    buttonLabel: 'Add',
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (canceled) return null;
+  const { files, problem } = await readFiles(filePaths);
+  return { snapshot: work.addFiles(where, files), problem };
+}
+
 async function agents(choose?: AgentName): Promise<Agents> {
   if (choose) chooseAgent(choose);
   const found = await findAgents();
@@ -136,6 +158,7 @@ if (!app.requestSingleInstanceLock()) {
   );
   handle('edit', (edit) => work.edit(EditSchema.parse(edit)));
   handle('undo', () => work.undo());
+  handle('add-files', addFiles);
   handle('preview', (mode) => work.preview(Mode.parse(mode)));
   // The window says which agent, so it's the one it showed
   handle('sort', (id, agent) => work.sort(Id.parse(id), Agent.parse(agent)));

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -50,7 +51,8 @@ const say = (answer) => setTimeout(() => {
   if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: answer }));
   for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: answer } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
 }, 700);
-if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70], after three tries [3–5].\\n\\n## To check\\n\\nWhat [9999] shows.');
+const goal = /^- \\[(\\d+)\\] Goals/m.exec(text);
+if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70], after three tries [3–5].' + (goal ? '\\n\\nThe goal was met [' + goal[1] + '].' : '') + '\\n\\n## To check\\n\\nWhat [9999] shows.');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
 const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
@@ -414,6 +416,117 @@ test('writes a draft, and looks before it sends anything new', async () => {
   );
   expect(errors).toEqual([]);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`takes files, and keeps them apart until they are ticked (${scheme})`, async () => {
+    addChange(ws.mine, 500, 'Paint it for Redwood', { date: at(40) });
+    const page = await launch(scheme);
+    const shot = (name: string) =>
+      page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    const folder = page.getByRole('region', { name: 'The folder' });
+    const tab = (name: string | RegExp) =>
+      page
+        .getByRole('navigation', { name: 'Folder' })
+        .getByRole('button', { name });
+    const goals = join(home, 'Goals 2026.docx');
+    const source = join(home, 'goals.txt');
+    writeFileSync(source, 'Ship split payments.\n\nPaint it for Redwood.\n');
+    execFileSync('/usr/bin/textutil', [
+      '-convert',
+      'docx',
+      '-output',
+      goals,
+      source,
+    ]);
+    const thanks = join(home, 'Thank you from the counter team.md');
+    writeFileSync(thanks, 'The new checkout saved us. '.repeat(1200));
+    const plan = join(home, 'Plan.pdf');
+    writeFileSync(plan, '%PDF-1.7');
+    // The system's own window for picking files can't be clicked in a test
+    await app.evaluate(
+      ({ dialog }, filePaths) => {
+        dialog.showOpenDialog = () =>
+          Promise.resolve({ canceled: false, filePaths });
+      },
+      [goals, thanks, plan],
+    );
+
+    await button('Leave it unsorted').click();
+    await button('Add files').click();
+    await expect(page.getByText('“Plan.pdf” wasn’t added')).toBeVisible();
+    await expect(page.getByText('only the start of it was kept')).toBeVisible();
+    expect(await page.content()).not.toContain(home);
+    // What was read is what counts from now on
+    rmSync(goals);
+    await button('Add files').scrollIntoViewIfNeeded();
+    await shot('1-added');
+
+    const tick = page.getByRole('checkbox', {
+      name: 'Goals 2026.docx in the folder',
+    });
+    await expect(tick).not.toBeChecked();
+    await tab('As sent').click();
+    await expect(folder.getByText('START-HERE.md')).toBeVisible();
+    await expect(folder.getByText('files/goals-2026.md')).toBeHidden();
+    await tab('Folder 149').click();
+    await tick.click();
+    await expect(tab('Folder 150')).toBeVisible();
+    await page
+      .getByLabel('Whose work Goals 2026.docx is')
+      .selectOption({ label: 'I wrote it' });
+
+    // A file can say what a record was left out for
+    await tab('Find').click();
+    await page.getByLabel('Words to find').fill('redwood');
+    await expect(
+      folder.getByText('1 record and 1 file, 2 in the folder'),
+    ).toBeVisible();
+    await button('Leave out all 2').click();
+    await expect(folder.getByText('1 record, 0 in the folder')).toBeVisible();
+    await tab(/^Folder/).click();
+    await tick.click();
+    await expect(
+      page.getByText('1 file names something you left out'),
+    ).toBeVisible();
+    await tab(/^Left out/).click();
+    await expect(
+      folder.getByText('Names “Paint it for Redwood”'),
+    ).toBeVisible();
+    await shot('2-named');
+
+    await tab('As sent').click();
+    await folder.locator('summary', { hasText: 'files/goals-2026.md' }).click();
+    await expect(
+      folder.getByText('Added by hand: written by mara.'),
+    ).toBeVisible();
+    await shot('3-as-sent');
+    await button('Copy text').click();
+    await expect(page.getByText('Copied')).toBeVisible();
+    const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+    expect(copied).toContain('=== files/goals-2026.md ===');
+    expect(copied).not.toContain('saved us');
+
+    await button('Write draft').click();
+    await expect(tab('Drafts 1')).toBeVisible();
+    await button('149').click();
+    await expect(page.locator('article')).toContainText(
+      'Goals 2026.docx, written by mara: Ship split payments.',
+    );
+    await shot('4-draft');
+
+    await tab(/^Folder/).click();
+    await button('Remove Goals 2026.docx').click();
+    await expect(tick).toBeHidden();
+    await button('Undo').click();
+    await expect(tick).toBeChecked();
+    await page.setViewportSize({ width: 860, height: 520 });
+    await button('Add files').scrollIntoViewIfNeeded();
+    await shot('5-narrow');
+    expect(errors).toEqual([]);
+  });
+}
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`starts from nothing, with GitHub (${scheme})`, async () => {

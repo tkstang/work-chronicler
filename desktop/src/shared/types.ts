@@ -18,6 +18,10 @@ export const UNSORTED = 'unsorted';
 /** What the person did in a record. Null is "not confirmed". */
 export type Credit = 'delivered' | 'reviewed' | 'helped' | 'background';
 
+/** Whose work a file is that the person added */
+export const MARKS = ['wrote', 'contributed', 'background'] as const;
+export type Mark = (typeof MARKS)[number];
+
 /**
  * - `in`: may go to the agent
  * - `off`: the person unticked its source, repository or channel
@@ -59,6 +63,19 @@ export interface ViewProject {
   about: string;
 }
 
+/** A file the person added. Its text stays in the main process. */
+export interface ViewFile {
+  /** Never the same as a record's key */
+  id: string;
+  name: string;
+  mark: Mark;
+  /** Kept apart until the person ticks it */
+  inFolder: boolean;
+  /** Only the start of it was kept */
+  cut: boolean;
+  words: number;
+}
+
 export interface Snapshot {
   people: { id: string; name: string; note: string }[];
   personId: string;
@@ -75,12 +92,13 @@ export interface Snapshot {
   said: Record<string, string>;
   /** What the draft has to answer, in the person's own words */
   questions: string;
+  files: ViewFile[];
   /** Records in the folder that are new or changed since the person looked */
   fresh: string[];
   drafts: DraftInfo[];
   /** What the log doesn't have, as the request says it */
   gaps: string[];
-  /** Records in the folder that name something that was left out */
+  /** Records and files in the folder that name something that was left out */
   mentions: { key: string; of: string }[];
   /** Projects the agent named after something that isn't in any more */
   unnamed: string[];
@@ -114,11 +132,14 @@ export type Edit =
   | { type: 'rename'; id: string; name: string }
   | { type: 'merge'; from: string; into: string }
   | { type: 'tick'; place: string; on: boolean }
+  /** Records by key, and files by ID */
   | { type: 'leave-out'; keys: string[]; out: boolean }
   | { type: 'row'; id: string; on: boolean }
   | { type: 'credit'; key: string; credit: Credit | null }
   | { type: 'say'; id: string; text: string }
   | { type: 'ask'; text: string }
+  | { type: 'mark'; id: string; mark: Mark }
+  | { type: 'remove-file'; id: string }
   /** The person has looked at what is new */
   | { type: 'seen' };
 
@@ -145,6 +166,7 @@ export interface FolderFile {
 }
 
 export interface Found {
+  /** A record's key, or a file's ID */
   key: string;
   /** The words around the match */
   text: string;
@@ -174,6 +196,12 @@ export interface SortResult {
   snapshot: Snapshot;
   /** Records the agent left out or named twice */
   unclear: number;
+}
+
+export interface FilesAdded {
+  snapshot: Snapshot;
+  /** Why some or all of them weren't */
+  problem: Problem | null;
 }
 
 /** What there is to read work with, before anything is read */
@@ -267,6 +295,8 @@ export interface Bridge {
   open(personId?: string, periodId?: string): Promise<Reply<Snapshot>>;
   edit(edit: Edit): Promise<Reply<Snapshot>>;
   undo(): Promise<Reply<Snapshot>>;
+  /** Let the person pick files. Null when they changed their mind. */
+  addFiles(): Promise<Reply<FilesAdded | null>>;
   preview(mode: SortMode): Promise<Reply<Preview>>;
   sort(previewId: string, agent: AgentName): Promise<Reply<SortResult>>;
   cancel(): Promise<Reply<null>>;

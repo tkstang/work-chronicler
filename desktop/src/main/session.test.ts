@@ -486,3 +486,34 @@ describe('what the person decided', () => {
     expect(readFileSync(file, 'utf-8')).toBe('{"version":2}');
   });
 });
+
+describe('files the person added', () => {
+  const GOALS = { name: 'Goals.md', text: 'My goals', cut: false };
+  const names = ({ files }: Snapshot) => files.map((f) => f.name);
+
+  it('belong to one quarter, are kept, and can be taken back', async () => {
+    addChange(ws.mine, 9, 'Earlier work', { date: '2026-05-01T12:00:00Z' });
+    const session = new Session(byTopic);
+    await session.open(MARA, '2026-Q3');
+    session.addFiles(session.where(), [GOALS, { ...GOALS, name: 'Two.md' }]);
+    expect(names(session.edit({ type: 'remove-file', id: 'file:1' }))).toEqual([
+      'Two.md',
+    ]);
+    expect(names(session.undo())).toEqual(['Goals.md', 'Two.md']);
+    expect(names(await session.open(MARA, '2026-Q2'))).toEqual([]);
+    expect(names(await new Session(byTopic).open(MARA, '2026-Q3'))).toEqual([
+      'Goals.md',
+      'Two.md',
+    ]);
+  });
+
+  it('go nowhere when another quarter was opened meanwhile', async () => {
+    addChange(ws.joss, 1, 'Joss adds payments');
+    const session = new Session(byTopic);
+    await session.open(MARA);
+    const where = session.where();
+    await session.open(JOSS);
+    expect(() => session.addFiles(where, [GOALS])).toThrow('weren’t added');
+    expect(names(await session.open(JOSS))).toEqual([]);
+  });
+});
