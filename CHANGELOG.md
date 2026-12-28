@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A first Mac app, in `desktop/`, built from source and not part of the npm
+  package. It opens an existing work log, has the Codex or Claude Code
+  already signed in on the Mac sort a quarter into projects, and lets you
+  rename, merge and move. It shows every line before it is sent and never
+  changes the log.
+
 ### Changed
 
 - The MCP server marks every tool read-only (`readOnlyHint`,

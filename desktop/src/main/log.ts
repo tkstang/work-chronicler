@@ -1,0 +1,281 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { getOutputDirectory } from '@config/loader';
+import { getFilteredSubsetState } from '@storage/filtered-subset';
+import { DIRECTORIES } from '@storage/paths';
+import {
+  ImportInProgressError,
+  readAllPRReviews,
+  readAllPRs,
+  readAllTickets,
+  scanImportedRecords,
+} from '@storage/reader';
+import {
+  getImportedRecordIdentity,
+  importedRecordIdentityKey,
+} from '@wc-types/imported-record';
+import {
+  getReviewActivityDates,
+  splitReviewRecordsByReviewer,
+} from '@wc-types/pr-review';
+import { getActiveProfile } from '@workspace/global-config';
+import { listProfiles, loadProfileConfig } from '@workspace/profile-manager';
+import { listReports } from '@workspace/report-manager';
+import {
+  getProfileConfigPath,
+  getProfileDir,
+  getReportWorkLogDir,
+  isManagerMode,
+} from '@workspace/resolver';
+
+import type { RecordKind, Source } from '../shared/types';
+import { quarterOf } from './period';
+import { ProblemError } from './problem';
+
+/** One person whose log can be opened: the owner of a profile, or a report */
+export interface Person {
+  id: string;
+  name: string;
+  note: string;
+  workLog: string;
+  /** Where this app keeps the person's choices, beside the log */
+  choicesDir: string;
+  /** Reviews by anyone else are not this person's */
+  github: string | undefined;
+}
+
+export interface LogRecord {
+  key: string;
+  kind: RecordKind;
+  source: Source;
+  where: string;
+  date: string;
+  title: string;
+  url: string | null;
+  hidden: boolean;
+}
+
+/** A title can hold line breaks; a request has one line per record */
+const oneLine = (text: string, max: number) => {
+  const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  const chars = [...line];
+  return chars.length > max
+    ? `${chars
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`
+    : line;
+};
+const MAX_TITLE = 200;
+/** How much of a message is its "start" */
+const MAX_MESSAGE = 120;
+
+export function listPeople(): {
+  people: Person[];
+  currentId: string | null;
+  broken: string[];
+} {
+  const people: Person[] = [];
+  const broken: string[] = [];
+  let active: string | null = null;
+  try {
+    active = getActiveProfile();
+  } catch {
+    // A broken global config only costs the choice of who is shown first
+  }
+  let currentId: string | null = null;
+  for (const profile of listProfiles()) {
+    const before = people.length;
+    try {
+      if (isManagerMode(profile)) {
+        for (const report of listReports(profile)) {
+          people.push({
+            id: `report:${profile}/${report.id}`,
+            name: report.name,
+            note: `Reports to you, in ${profile}`,
+            workLog: getReportWorkLogDir(profile, report.id),
+            choicesDir: join(
+              getProfileDir(profile),
+              'reports',
+              report.id,
+              'desktop',
+            ),
+            github: report.github,
+          });
+        }
+      } else {
+        const config = loadProfileConfig(profile);
+        people.push({
+          id: `own:${profile}`,
+          name: config.github.username || profile,
+          note: `Your own work, in ${profile}`,
+          workLog: getOutputDirectory(config, getProfileConfigPath(profile)),
+          choicesDir: join(getProfileDir(profile), 'desktop'),
+          github: config.github.username || undefined,
+        });
+      }
+    } catch {
+      broken.push(profile);
+    }
+    if (profile === active) currentId = people[before]?.id ?? null;
+  }
+  return { people, currentId: currentId ?? people[0]?.id ?? null, broken };
+}
+
+/** How many record files a directory holds, whatever is in them */
+function countFiles(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir, { recursive: true }).filter((name) =>
+    String(name).endsWith('.md'),
+  ).length;
+}
+
+async function readDirectory(
+  dir: string,
+  github: string | undefined,
+): Promise<{ records: Omit<LogRecord, 'hidden'>[]; unreadable: number }> {
+  const records: Omit<LogRecord, 'hidden'>[] = [];
+  let unreadable = 0;
+  const add = (record: Omit<LogRecord, 'hidden'>) => {
+    const time = new Date(record.date);
+    if (Number.isNaN(time.getTime())) unreadable += 1;
+    else records.push({ ...record, date: time.toISOString().slice(0, 10) });
+  };
+
+  const strict = { strict: true };
+  const prs = await readAllPRs(dir, strict);
+  const reviews = await readAllPRReviews(dir, strict);
+  const tickets = await readAllTickets(dir, strict);
+  const imported = scanImportedRecords(dir);
+  unreadable +=
+    countFiles(join(dir, DIRECTORIES.PULL_REQUESTS)) -
+    prs.length +
+    (countFiles(join(dir, DIRECTORIES.PR_REVIEWS)) - reviews.length) +
+    (countFiles(join(dir, DIRECTORIES.JIRA)) - tickets.length) +
+    imported.skipped.length;
+
+  for (const { frontmatter: pr } of prs) {
+    add({
+      key: `change:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
+      kind: 'change',
+      source: 'github',
+      where: `${pr.org}/${pr.repository}`,
+      date: pr.mergedAt ?? pr.createdAt,
+      title: oneLine(pr.title, MAX_TITLE),
+      url: pr.url,
+    });
+  }
+  for (const { frontmatter } of splitReviewRecordsByReviewer(reviews, github)
+    .own) {
+    const { pr } = frontmatter;
+    // One file can hold reviews from several quarters: the entries have the
+    // dates, not the file
+    const first = new Map<string, string>();
+    for (const date of getReviewActivityDates(frontmatter)) {
+      const quarter = quarterOf(new Date(date).toISOString());
+      if (!first.has(quarter)) first.set(quarter, date);
+    }
+    for (const date of first.values()) {
+      add({
+        key: `review:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
+        kind: 'review',
+        source: 'github',
+        where: `${pr.org}/${pr.repository}`,
+        date,
+        title: oneLine(pr.title, MAX_TITLE),
+        url: pr.url,
+      });
+    }
+  }
+  for (const { frontmatter: ticket } of tickets) {
+    add({
+      key: `ticket:${ticket.org}/${ticket.key}`,
+      kind: 'ticket',
+      source: 'jira',
+      where: ticket.project,
+      date: ticket.resolvedAt ?? ticket.createdAt,
+      title: oneLine(`${ticket.key} ${ticket.summary}`, MAX_TITLE),
+      url: ticket.url,
+    });
+  }
+  for (const { frontmatter: record, body } of imported.records) {
+    const message = record.type === 'message' ? record.message : null;
+    add({
+      key: `${record.type}:${importedRecordIdentityKey(getImportedRecordIdentity(record))}`,
+      kind: record.type,
+      source: record.source,
+      where: message
+        ? message.container.name
+          ? `#${message.container.name}`
+          : message.container.id
+        : 'Google Docs',
+      date: record.occurredAt,
+      title:
+        record.type === 'document'
+          ? oneLine(record.document.title, MAX_TITLE)
+          : oneLine(body, MAX_MESSAGE),
+      url: record.url,
+    });
+  }
+  return { records, unreadable };
+}
+
+/**
+ * Every record in a person's log. Nothing is written. What the command
+ * line's saved filter leaves out is there too, marked as hidden.
+ *
+ * @throws {ProblemError} While another run is changing the log
+ */
+export async function readLog(
+  person: Pick<Person, 'workLog' | 'github'>,
+): Promise<{ records: LogRecord[]; unreadable: number }> {
+  try {
+    const subset = getFilteredSubsetState(person.workLog);
+    if (subset.status === 'interrupted') {
+      throw new ProblemError(
+        'The log is being changed',
+        'A work-chronicler filter run is under way, or was stopped halfway. Try again when it’s done. If none is running, run it again in Terminal.',
+      );
+    }
+    const { records, unreadable } = await readDirectory(
+      person.workLog,
+      person.github,
+    );
+    const shown =
+      subset.status === 'selected'
+        ? new Set(
+            (await readDirectory(subset.dir, person.github)).records.map(
+              (record) => record.key,
+            ),
+          )
+        : null;
+    return {
+      records: records
+        .map((record) => ({
+          ...record,
+          hidden: shown !== null && !shown.has(record.key),
+        }))
+        .sort(
+          (a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key),
+        ),
+      unreadable,
+    };
+  } catch (error) {
+    if (error instanceof ProblemError) throw error;
+    if (error instanceof ImportInProgressError) {
+      throw new ProblemError(
+        'The log is being changed',
+        'A work-chronicler import is under way, or was stopped halfway. Try again when it’s done. If none is running, run it again in Terminal.',
+        'failed',
+        { cause: error },
+      );
+    }
+    throw new ProblemError(
+      'This log couldn’t be read',
+      error instanceof Error ? error.message : String(error),
+      'failed',
+      { cause: error },
+    );
+  }
+}

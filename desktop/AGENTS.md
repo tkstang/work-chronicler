@@ -1,0 +1,47 @@
+# AGENTS: the Mac app
+
+Applies inside `desktop/`. The repository-root AGENTS file stays authoritative.
+
+## What it is
+
+An Electron app that opens the work log the command line made, has the user's
+own Codex or Claude Code sort one quarter into projects, and remembers the
+user's corrections. `src/main` does all the work, `src/preload` is the only
+door between it and the window, and `src/renderer` shows what it is told.
+
+## Rules
+
+- **Never write to a work log.** The app keeps its choices beside it, in the
+  profile's (or the report's) `desktop/<quarter>.json`.
+- **Read a log with `src/core/`**, not with code of its own. The app bundles
+  it, so both tools read a log the same way.
+- **What is shown is what is sent.** `Session.sort` only sends a request that
+  `Session.preview` built and the window showed. Build every request from what
+  is still ticked: nothing unticked or hidden may be in a line or an example.
+- **The user wins.** Nothing the agent answers may undo a rename, a merge or a
+  move, and an answer that comes after a change is thrown away.
+- **The agent gets no tools.** It runs in an empty folder on its existing
+  sign-in, and the text goes in over standard input. The app never handles a
+  sign-in or a credential.
+- **The window imports no Electron and no Node.** It gets no file paths beyond
+  those in an error message.
+- Style with StyleX and the colors in `src/renderer/tokens.stylex.ts`.
+- Use invented data only, from `test-support/workspace.ts`. For a manual run,
+  set `WORK_CHRONICLER_HOME` to a temporary directory.
+
+## Commands
+
+The app uses packages of both install roots, so install the root first:
+
+```bash
+pnpm install
+cd desktop
+pnpm install
+pnpm dev          # with hot reload
+pnpm typecheck
+pnpm test
+pnpm test:e2e     # packages the app and drives it, with a stand-in agent
+pnpm package      # dist/mac-arm64/Work Chronicler.app, for this Mac only
+```
+
+`pnpm lint` and `pnpm format` at the repository root cover this folder.

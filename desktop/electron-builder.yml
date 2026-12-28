@@ -1,0 +1,13 @@
+appId: com.tkstang.work-chronicler
+productName: Work Chronicler
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+# For this Mac only: signed ad hoc, no installer, no updates. A version for
+# other people needs an Apple developer certificate.
+mac:
+  target: dir
+  identity: '-'
+  category: public.app-category.productivity
