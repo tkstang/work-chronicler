@@ -9,11 +9,12 @@ import {
   type Start,
 } from '../shared/types';
 import { AgentPick, chosenAgent } from './Agent';
+import { SlackSettings } from './Slack';
 import { TokenForm } from './Token';
 import { color } from './tokens.stylex';
 import { Button } from './ui';
 
-const styles = stylex.create({
+export const styles = stylex.create({
   dialog: {
     backgroundColor: { default: color.bg, '::backdrop': 'rgb(0 0 0 / 0.3)' },
     borderColor: color.lineStrong,
@@ -22,7 +23,9 @@ const styles = stylex.create({
     borderWidth: '1px',
     color: color.ink,
     margin: 'auto',
+    maxHeight: 'calc(100% - 40px)',
     maxWidth: '600px',
+    overflowY: 'auto',
     padding: '20px 24px',
     width: 'calc(100% - 40px)',
   },
@@ -115,6 +118,7 @@ export function Settings({
           )
         )}
       </section>
+      {personId && <SlackSettings personId={personId} />}
       <section aria-label="Agent" {...stylex.props(styles.row)}>
         <h2 {...stylex.props(styles.h2)}>Agent</h2>
         <div>

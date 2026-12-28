@@ -57,7 +57,20 @@ other commands work with it. For a report, or for Jira, use
 [`fetch`](../getting-started.md). If your log has a saved
 [filter](link-analyze-filter.md), new records stay hidden until you run `filter` again.
 
-**Settings** has the token, the agent and where your logs are.
+**Settings** has the token, your Slack channels, the agent and where your logs are.
+
+## Choose your Slack channels
+
+**Settings**, then **Channels**, has the same list as
+[`slack channels`](commands.md): whose messages may come into the log, and from which
+channels. To add one, paste its link from Slack and say in a line why it belongs in a
+review. The first time, the app also asks for your Slack member ID.
+
+Direct messages can't be added, and a private channel only when you tick that it is one.
+For someone who reports to you, it has to be a channel you're both in.
+
+The app doesn't contact Slack. To bring the messages in, use the
+[import skill](../workflows/import-slack.md), which reads only these channels.
 
 ## Sort a quarter
 

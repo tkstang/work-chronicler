@@ -16,6 +16,11 @@ const bridge: Bridge = {
   },
   tokenPage: (kind) => ipcRenderer.invoke('token-page', kind),
   showLogs: () => ipcRenderer.invoke('show-logs'),
+  slack: (person) => ipcRenderer.invoke('slack', person),
+  addChannel: (person, channel) =>
+    ipcRenderer.invoke('add-channel', person, channel),
+  removeChannel: (person, id) =>
+    ipcRenderer.invoke('remove-channel', person, id),
   open: (person, period) => ipcRenderer.invoke('open', person, period),
   edit: (edit) => ipcRenderer.invoke('edit', edit),
   undo: () => ipcRenderer.invoke('undo'),

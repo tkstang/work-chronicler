@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Mac app starts a log by itself: paste a GitHub token, tick the places you
   worked in, and it reads a quarter of your changes and reviews. Later it
   reads what is new. It uses the command line's profile and settings.
+- The Mac app shows and changes the list of Slack channels that messages may
+  come from, the same one as `slack channels`.
 
 ### Changed
 
