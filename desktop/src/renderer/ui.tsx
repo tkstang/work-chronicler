@@ -66,6 +66,7 @@ const styles = stylex.create({
     paddingInline: '8px',
     userSelect: 'text',
   },
+  wide: { width: '100%' },
   area: { height: '88px', paddingBlock: '6px', resize: 'vertical' },
   check: {
     ...FOCUS,
@@ -125,8 +126,11 @@ export const Select = ({
   <select {...props} {...stylex.props(styles.select, small && styles.small)} />
 );
 
-export const Input = (props: Css<'input'>) => (
-  <input {...props} {...stylex.props(styles.input)} />
+export const Input = ({
+  wide = false,
+  ...props
+}: Css<'input'> & { wide?: boolean }) => (
+  <input {...props} {...stylex.props(styles.input, wide && styles.wide)} />
 );
 
 export const TextArea = (props: Css<'textarea'>) => (

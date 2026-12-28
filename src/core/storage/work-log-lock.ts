@@ -44,8 +44,8 @@ export const FILTER_LOCK = '.filter-lock';
 export const WORK_LOG_LOCK_NAMES = [IMPORT_LOCK, FILTER_LOCK] as const;
 export type WorkLogLockName = (typeof WORK_LOG_LOCK_NAMES)[number];
 
-/** The commands that hold the work-log lock */
-export type WorkLogCommand = 'import' | 'filter';
+/** What holds the work-log lock: a command, or the Mac app while it reads */
+export type WorkLogCommand = 'import' | 'filter' | 'Mac app';
 
 /** Filesystem operations a lock needs; callers adapt their own seam */
 export interface LockFs {

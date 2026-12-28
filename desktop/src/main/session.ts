@@ -44,6 +44,7 @@ import {
 } from './log';
 import { describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
+import { readGaps } from './reads';
 import {
   applyAnswer,
   buildRequest,
@@ -133,7 +134,7 @@ export class Session {
           )
         : new ProblemError(
             'There’s no work log on this Mac yet',
-            'This first version opens a log that the work-chronicler command line has made. Setting one up here comes later.',
+            'Connect GitHub to start one.',
             'no-log',
           );
     }
@@ -177,7 +178,7 @@ export class Session {
     if (!period) {
       throw new ProblemError(
         `${person.name}’s log is empty`,
-        'Fetch some work with the work-chronicler command line, then read it again.',
+        'Get some work first.',
         'no-log',
       );
     }
@@ -579,8 +580,12 @@ export class Session {
   }
 
   private gaps(choices: Choices): string[] {
-    const { log, records, period, unreadable } = this.current();
-    return findGaps(log, records, choices, describeQuarter(period), unreadable);
+    const { person, log, records, period, unreadable } = this.current();
+    const quarter = describeQuarter(period);
+    return [
+      ...findGaps(log, records, choices, quarter, unreadable),
+      ...(choices.off.includes('github') ? [] : readGaps(person, quarter)),
+    ];
   }
 
   private replace(choices: Choices): void {

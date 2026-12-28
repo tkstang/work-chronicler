@@ -38,3 +38,22 @@ export function describeQuarter(id: string): {
       .slice(0, 10),
   };
 }
+
+/** The quarters somebody may want to read, the running one first */
+export function recentQuarters(now: Date): {
+  quarters: ReturnType<typeof describeQuarter>[];
+  /** The one that was under way a month ago: early on, people look back */
+  suggested: string;
+} {
+  const first = now.getUTCFullYear() * 4 + Math.floor(now.getUTCMonth() / 3);
+  return {
+    quarters: Array.from({ length: 8 }, (_, i) =>
+      describeQuarter(
+        `${Math.floor((first - i) / 4)}-Q${((first - i) % 4) + 1}`,
+      ),
+    ),
+    suggested: quarterOf(
+      new Date(now.getTime() - 30 * 86_400_000).toISOString(),
+    ),
+  };
+}

@@ -461,7 +461,7 @@ export function readWorkLogLockHolders(
 }
 
 /** The subset's filesystem, as the shared work-log lock uses it */
-function lockFs(fs: SubsetFs): LockFs {
+export function lockFs(fs: SubsetFs): LockFs {
   return {
     readFile: (path) => fs.readFile(path),
     readdir: (path) => fs.readdir(path),

@@ -8,14 +8,17 @@ import {
   type Agents,
   type Edit,
   type Problem,
+  type ReadResult,
   type Reply,
   type Snapshot,
 } from '../shared/types';
 import { AgentPick, chosenAgent, Elapsed } from './Agent';
 import { FolderNav, FolderPane, type FolderView } from './FolderPane';
+import { GetWork } from './GetWork';
 import { Places } from './Places';
 import { ProjectPane } from './ProjectPane';
 import { Projects, toRows } from './Projects';
+import { Settings } from './Settings';
 import { SortPane } from './SortPane';
 import { color } from './tokens.stylex';
 import { Button, HiddenLabel, Link, Notice, Select } from './ui';
@@ -39,7 +42,9 @@ const styles = stylex.create({
     display: 'flex',
     flexShrink: 0,
     gap: '10px',
-    height: '52px',
+    // Two rows of controls in the smallest window
+    minHeight: '52px',
+    paddingBlock: '10px',
     paddingInlineEnd: '16px',
     // Room for the window's own three buttons
     paddingInlineStart: '88px',
@@ -150,6 +155,9 @@ export function App() {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [renaming, setRenaming] = useState(false);
   const [running, setRunning] = useState<'sort' | 'write' | null>(null);
+  /** Getting more work, instead of looking at what there is */
+  const [getting, setGetting] = useState(false);
+  const [settings, setSettings] = useState(false);
 
   /** Show what came back: the new state, or why there is none */
   const take = useCallback((reply: Reply<Snapshot>) => {
@@ -241,25 +249,58 @@ export function App() {
     }
   };
 
-  if (!snapshot) {
+  /** A quarter has been read: show it, and say how that went */
+  const arrived = async (quarter: string, result: ReadResult) => {
+    setGetting(false);
+    setProblem(null);
+    setChosen(null);
+    setView('folder');
+    setGoneOn(false);
+    await open(result.personId, quarter);
+    const { changes, reviews, missed, problems, filtered } = result;
+    setNote(
+      [
+        `GitHub has ${count(changes, 'change')} and ${count(reviews, 'review')} for this quarter.`,
+        missed > 0 &&
+          `${missed} more couldn’t be read. Reading again may help.`,
+        ...problems,
+        filtered &&
+          'Your saved filter hides what it hasn’t seen. Run “work-chronicler filter” again to change that.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+  };
+
+  if (!snapshot || getting) {
+    const starting = problem?.kind === 'no-log' && !busy;
     return (
       <div {...stylex.props(styles.app)}>
         <div {...stylex.props(styles.bar)}>
           <span {...stylex.props(styles.name)}>Work Chronicler</span>
         </div>
-        <main {...stylex.props(styles.message)}>
-          {problem ? (
-            <>
-              <h1 {...stylex.props(styles.h1)}>{problem.title}</h1>
-              <p>{problem.detail}</p>
-              <Button disabled={busy} onClick={() => open()}>
-                Look again
-              </Button>
-            </>
-          ) : (
-            <p>Reading your log…</p>
-          )}
-        </main>
+        {getting || starting ? (
+          <GetWork
+            personId={snapshot?.personId}
+            period={snapshot?.period.id}
+            done={arrived}
+            back={snapshot ? () => setGetting(false) : undefined}
+          />
+        ) : (
+          <main {...stylex.props(styles.message)}>
+            {problem ? (
+              <>
+                <h1 {...stylex.props(styles.h1)}>{problem.title}</h1>
+                <p>{problem.detail}</p>
+                <Button disabled={busy} onClick={() => open()}>
+                  Look again
+                </Button>
+              </>
+            ) : (
+              <p>Reading your log…</p>
+            )}
+          </main>
+        )}
       </div>
     );
   }
@@ -371,15 +412,32 @@ export function App() {
               Undo
             </Button>
           )}
+          {snapshot.personId.startsWith('own:') && (
+            <Button
+              disabled={locked || running !== null}
+              onClick={() => setGetting(true)}
+            >
+              Get more work
+            </Button>
+          )}
           <Button
             disabled={busy || running !== null}
             onClick={() => open(snapshot.personId, period.id)}
           >
             Read the log again
           </Button>
+          <Button onClick={() => setSettings(true)}>Settings</Button>
         </div>
       </header>
 
+      {settings && (
+        <Settings
+          personId={snapshot.personId}
+          agents={agents}
+          chooseAgent={chooseAgent}
+          close={() => setSettings(false)}
+        />
+      )}
       {problem && (
         <Notice
           warn
