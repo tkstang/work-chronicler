@@ -165,7 +165,7 @@ function namedIn(text: string, home: string | null): Set<string> {
   const names = new Set<string>();
   // Markdown and typeset quotes put their marks right against an address
   for (const [url] of text.matchAll(/https?:\/\/[^\s<>()[\]"'|*`“”‘’«»]+/g))
-    names.add(plainLink(url.replace(/[.,;:!?_]+$/, '')));
+    names.add(plainLink(url.replace(/[.,;:!?_~]+$/, '')));
   for (const [, repo, number] of text.matchAll(
     /(?:^|[^\w./-])((?:[\w-]+\/[\w.-]+)?)#(\d+)\b/g,
   )) {
@@ -175,8 +175,12 @@ function namedIn(text: string, home: string | null): Set<string> {
   // `SHOP-77_notes.md` names it too
   for (const [key] of text.matchAll(
     /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]+-[1-9]\d*(?![A-Za-z0-9])/g,
-  ))
+  )) {
     names.add(key);
+    // So does `Q3_SHOP-77_notes.md`, though a key can have a `_` in it too
+    for (let at = key.indexOf('_'); at >= 0; at = key.indexOf('_', at + 1))
+      names.add(key.slice(at + 1));
+  }
   return names;
 }
 

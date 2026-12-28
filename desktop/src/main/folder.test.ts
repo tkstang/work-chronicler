@@ -425,8 +425,10 @@ Added by hand: written by Joss Pell. Only the start of it is here.
 
   it.each([
     ['SHOP-12_notes.md', 'Nothing else', 'SHOP-12 Round the tips'],
+    ['Q3_SHOP-12_notes.md', 'Nothing else', 'SHOP-12 Round the tips'],
     ['a.md', 'See **https://github.com/acorn/shop/pull/3**', 'Paint the shop'],
     ['a.md', 'See `https://github.com/acorn/shop/pull/3`', 'Paint the shop'],
+    ['a.md', '~~https://github.com/acorn/shop/pull/3~~', 'Paint the shop'],
     ['a.md', '“https://github.com/acorn/shop/pull/3”', 'Paint the shop'],
   ])(
     'is listed whatever marks are around it: %s %s',
