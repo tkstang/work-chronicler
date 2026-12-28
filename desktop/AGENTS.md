@@ -45,4 +45,6 @@ pnpm test:e2e     # packages the app and drives it, with a stand-in agent
 pnpm package      # dist/mac-arm64/Work Chronicler.app, for this Mac only
 ```
 
-`pnpm lint` and `pnpm format` at the repository root cover this folder.
+`pnpm lint` and `pnpm format` at the repository root cover this folder. CI runs
+the type check and both kinds of tests on a Mac when this folder changes. It
+doesn't run for a change in `src/core/` alone, so run them yourself then.
