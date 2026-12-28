@@ -113,7 +113,10 @@ export function App() {
   const open = useCallback(
     async (person?: string, period?: string) => {
       setBusy(true);
-      take(await window.chronicler.open(person, period));
+      const reply = await window.chronicler.open(person, period);
+      // A later one took over, and shows its own result
+      if (!reply.ok && reply.problem.kind === 'cancelled') return;
+      take(reply);
       // Nothing else ends it: one log is opened at a time
       setBusy(false);
     },

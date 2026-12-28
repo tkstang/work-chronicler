@@ -150,6 +150,21 @@ describe('reading a log', () => {
     });
   });
 
+  it('stays with the last one asked for when an earlier read ends later', async () => {
+    addChange(ws.joss, 1, 'Joss adds payments');
+    // Read twice, so it takes longer
+    mkdirSync(join(ws.mine, 'filtered'));
+    const session = new Session(byTopic);
+    const late = session.open(MARA);
+    await session.open(JOSS);
+    await expect(late).rejects.toMatchObject({
+      problem: { kind: 'cancelled' },
+    });
+    expect(session.preview('new').lines).toEqual([
+      '1 | change | shop | 2026-07-15 | Joss adds payments',
+    ]);
+  });
+
   it('counts the files it could not read', async () => {
     writeFileSync(
       join(ws.mine, 'pull-requests/acorn/shop/2026-07-01_8.md'),

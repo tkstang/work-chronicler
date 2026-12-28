@@ -61,6 +61,8 @@ export class Session {
   private prepared: (SortRequest & { id: string; revision: number }) | null =
     null;
   private revision = 0;
+  /** Counts the reads, to tell the latest from one that ends late */
+  private reads = 0;
   private running: AbortController | null = null;
 
   constructor(private readonly ask: Ask) {}
@@ -72,6 +74,7 @@ export class Session {
    */
   async open(personId?: string, periodId?: string): Promise<Snapshot> {
     this.cancel();
+    const read = ++this.reads;
     const { people, currentId, broken } = listPeople();
     let person = people.find((p) => p.id === (personId ?? currentId));
     if (!person) {
@@ -103,6 +106,15 @@ export class Session {
         log = theirs;
         break;
       }
+    }
+    // A window closed during a read leaves it running, and a new one starts
+    // its own
+    if (read !== this.reads) {
+      throw new ProblemError(
+        'Another log was opened',
+        'This one was still being read.',
+        'cancelled',
+      );
     }
     const { records, unreadable, filter } = log;
     const counts = new Map<string, number>();
