@@ -216,6 +216,14 @@ export function App() {
     take(reply);
     return reply.ok;
   };
+  const addFiles = async () => {
+    const reply = await window.chronicler.addFiles();
+    if (!reply.ok) setProblem(reply.problem);
+    else if (reply.value) {
+      take({ ok: true, value: reply.value.snapshot });
+      setProblem(reply.value.problem);
+    }
+  };
   const sort = async (previewId: string, agent: AgentName) => {
     setRunning('sort');
     setProblem(null);
@@ -354,7 +362,9 @@ export function App() {
     return text !== undefined && asSaved(id, text) !== saved;
   });
   const agent = chosenAgent(agents);
-  const nothing = !snapshot.records.some((r) => r.inFolder);
+  const nothing =
+    !snapshot.records.some((r) => r.inFolder) &&
+    !snapshot.files.some((f) => f.inFolder);
   const handOver = async (how: 'save' | 'copy') => {
     const { revision } = snapshot;
     const reply =
@@ -602,6 +612,7 @@ export function App() {
                   snapshot={snapshot}
                   rows={rows}
                   edit={edit}
+                  addFiles={addFiles}
                   show={setView}
                   choose={setChosen}
                   questions={typed[field(QUESTIONS)] ?? snapshot.questions}

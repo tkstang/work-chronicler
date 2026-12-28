@@ -55,11 +55,11 @@ export const draftRequest = (files: FolderFile[]): string =>
     asOneText(files),
   ].join('\n');
 
-/** Every record in the copy, by its number */
+/** Every record and every part of a file in the copy, by its number */
 export function evidenceIn(files: FolderFile[]): Record<string, string> {
   const evidence: Record<string, string> = {};
   for (const { path, text } of files) {
-    if (!path.startsWith('evidence/')) continue;
+    if (!/^(?:evidence|files)\//.test(path)) continue;
     for (const entry of text.split(/^- (?=\[\d+\] )/m).slice(1)) {
       const [, number, words] = /^\[(\d+)\] ([\s\S]*)$/.exec(entry)!;
       evidence[number!] = words!.split('\n\n')[0]!.trim();

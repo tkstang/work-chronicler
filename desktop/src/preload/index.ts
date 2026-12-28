@@ -29,6 +29,7 @@ const bridge: Bridge = {
   open: (person, period) => ipcRenderer.invoke('open', person, period),
   edit: (edit) => ipcRenderer.invoke('edit', edit),
   undo: () => ipcRenderer.invoke('undo'),
+  addFiles: () => ipcRenderer.invoke('add-files'),
   preview: (mode) => ipcRenderer.invoke('preview', mode),
   sort: (id, agent) => ipcRenderer.invoke('sort', id, agent),
   cancel: () => ipcRenderer.invoke('cancel'),

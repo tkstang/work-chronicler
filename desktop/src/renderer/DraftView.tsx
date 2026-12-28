@@ -139,8 +139,7 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
           )}
           <p {...stylex.props(styles.dim)}>
             {AGENT_LABEL[draft.agent].name} wrote this. Click a number to read
-            the record behind it, and check that it shows what the sentence
-            says.
+            what’s behind it, and check that it shows what the sentence says.
             {draft.changed && ' The folder has changed since.'}
           </p>
           <article {...stylex.props(styles.text)}>

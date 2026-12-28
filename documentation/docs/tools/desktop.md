@@ -129,13 +129,33 @@ also describe your part in a project in a sentence, and the agent gets your word
 Your agent names projects after the records in them. Once one of those is left out, the
 folder calls the project by a number until you keep or change its name.
 
+## Add your own files
+
+Under **Your files**, below the questions, choose **Add files** for something the log
+doesn't have: goals, a past review, a thank-you note.
+
+- **What works:** text, Markdown, RTF, Word (`.doc` and `.docx`) and HTML. From a PDF,
+  copy the words into a text file and add that. The app keeps the first 30,000
+  characters of a file, and says so when there was more.
+- **Kept apart:** a file isn't in the folder until you tick **In the folder**. Then it
+  goes along whole, as a file of its own. It's never sent for sorting.
+- **Whose work it is:** a file starts as **Background**, which the draft may not claim as
+  your work. Choose **I wrote it** or **I contributed** when that is so. For somebody who
+  reports to you, the choices have their name.
+- **What was read counts:** the app keeps the text. Changing or moving the file on your Mac
+  changes nothing. To use a newer version, remove the file and add it again.
+
+**Find** looks in ticked files too, and **Left out** shows the ones that name a record you
+left out.
+
 ## Write a draft
 
 Choose **Write draft**. Codex or Claude Code writes it in the background from exactly
 the folder you see, with the same limits as for sorting. Under **Questions to answer**
 you can paste the questions from your review form first, and save them.
 
-When it's done, click a number in the draft to read the record behind a claim. The app
+When it's done, click a number in the draft to read the record, or the part of your file,
+behind a claim. The app
 warns about numbers that aren't in the folder. It can't check that a record shows what
 the sentence says, so do that yourself. **Copy draft** copies the text without numbers.
 
@@ -168,7 +188,7 @@ Codex has the connection.
   title. For a message, the line has the first 120 characters. When projects exist
   already, a few titles from each go along as examples.
 - **A draft** sends the folder, word for word as **As sent** shows it, with instructions
-  for writing.
+  for writing. The files you ticked are part of it.
 
 Unticking something keeps it out of every later request for that person and quarter,
 until you tick it again. A new quarter starts with everything ticked. It cannot take
@@ -183,7 +203,7 @@ Reading GitHub and Slack adds to the log and updates it, the way `fetch` and `im
 the app changes the log. Your token is in the profile's `.env`, which only your
 account can read. The app never shows it again and never gives it to an agent.
 
-Your projects, corrections and what you left out are in
+Your projects, corrections, what you left out and the text of files you added are in
 a `desktop/` folder in the profile, or in the report's folder in a manager profile, with
 one file per quarter. Drafts are beside it in `outputs/`, such as
 `self-review-2026-Q3-draft-1`. Each has `draft.md` and the exact folder it was made from.
