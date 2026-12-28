@@ -74,6 +74,7 @@ export function GitHubCard({
           <TokenForm
             personId={personId}
             checking={work === 'busy'}
+            disabled={work !== 'idle'}
             setChecking={(on) => setWork(on ? 'busy' : 'idle')}
             connected={(now) => {
               setReplacing(false);

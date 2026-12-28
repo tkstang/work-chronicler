@@ -155,8 +155,8 @@ export function App() {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [renaming, setRenaming] = useState(false);
   const [running, setRunning] = useState<'sort' | 'write' | null>(null);
-  /** Getting more work, instead of looking at what there is */
-  const [getting, setGetting] = useState(false);
+  /** Whose work to get more of, instead of looking at what there is */
+  const [getting, setGetting] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
 
   /** Show what came back: the new state, or why there is none */
@@ -173,6 +173,12 @@ export function App() {
       const reply = await window.chronicler.open(person, period);
       // A later one took over, and shows its own result
       if (!reply.ok && reply.problem.kind === 'cancelled') return;
+      if (!reply.ok && reply.problem.kind === 'no-log' && person) {
+        // Somebody whose log is still empty: the way to fill it
+        setGetting(person);
+        setBusy(false);
+        return;
+      }
       take(reply);
       // Nothing else ends it: one log is opened at a time
       setBusy(false);
@@ -255,7 +261,7 @@ export function App() {
     results: ReadResult[],
     problems: Problem[],
   ) => {
-    setGetting(false);
+    setGetting(null);
     setProblem(null);
     setChosen(null);
     setView('folder');
@@ -289,13 +295,14 @@ export function App() {
         </div>
         {getting || starting ? (
           <GetWork
-            personId={snapshot?.personId}
+            key={getting}
+            personId={getting ?? undefined}
             period={snapshot?.period.id}
             done={arrived}
             back={
               snapshot
                 ? (changed) => {
-                    setGetting(false);
+                    setGetting(null);
                     if (changed)
                       void open(snapshot.personId, snapshot.period.id);
                   }
@@ -430,7 +437,7 @@ export function App() {
           )}
           <Button
             disabled={locked || running !== null}
-            onClick={() => setGetting(true)}
+            onClick={() => setGetting(snapshot.personId)}
           >
             Get more work
           </Button>

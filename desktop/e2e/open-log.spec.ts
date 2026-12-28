@@ -575,3 +575,18 @@ test('keeps the list of Slack channels', async () => {
   await expect(page.getByText('No channels yet')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('gets work for somebody whose log is still empty', async () => {
+  rmSync(ws.joss, { recursive: true });
+  const page = await launch('light');
+  await expect(page.getByText('148 lines')).toBeVisible();
+  await page.getByLabel('Whose work').selectOption({ index: 1 });
+  await expect(
+    page.getByRole('heading', { name: 'Get more work' }),
+  ).toBeVisible();
+  await expect(page.getByText('joins Joss Pell’s log')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to the log' }).click();
+  await expect(page.getByLabel('Whose work')).toHaveValue('own:mine');
+  await expect(page.getByText('148 lines')).toBeVisible();
+  expect(errors).toEqual([]);
+});

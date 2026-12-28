@@ -19,11 +19,14 @@ export function TokenForm({
   connected,
   checking,
   setChecking,
+  disabled = false,
 }: {
   personId?: string;
   connected: (start: Start) => void;
   checking: boolean;
   setChecking: (checking: boolean) => void;
+  /** Something else is under way */
+  disabled?: boolean;
 }) {
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -58,11 +61,15 @@ export function TokenForm({
             autoComplete="off"
             placeholder="Paste it here"
             value={token}
-            disabled={checking}
+            disabled={checking || disabled}
             onChange={(e) => setToken(e.target.value)}
           />
         </span>
-        <Button primary type="submit" disabled={!token.trim() || checking}>
+        <Button
+          primary
+          type="submit"
+          disabled={!token.trim() || checking || disabled}
+        >
           {checking ? 'Checking…' : 'Connect'}
         </Button>
       </div>
