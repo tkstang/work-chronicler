@@ -549,3 +549,29 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('keeps the list of Slack channels', async () => {
+  const page = await launch('light');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await button('Settings').click();
+  await button('Channels').click();
+  await page
+    .getByLabel('Link to the channel')
+    .fill('https://acorn.slack.com/archives/D0JOSS');
+  await page.getByLabel('Its name').fill('checkout');
+  await page.getByLabel('Why it belongs in a review').fill('Design reviews');
+  await page.getByLabel('Your member ID').fill('U0MARA');
+  await button('Add channel').click();
+  await expect(page.getByText('Direct messages are never read')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('1-refused.png') });
+  await page
+    .getByLabel('Link to the channel')
+    .fill('https://acorn.slack.com/archives/C0CHECKOUT');
+  await button('Add channel').click();
+  await expect(page.getByText('1 channel in acorn')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('2-added.png') });
+  await button('Remove #checkout').click();
+  await expect(page.getByText('No channels yet')).toBeVisible();
+  expect(errors).toEqual([]);
+});

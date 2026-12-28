@@ -219,6 +219,27 @@ export interface ReadResult {
   filtered: boolean;
 }
 
+/** Whose Slack messages a log may take in, and from which channels */
+export interface Slack {
+  name: string;
+  report: boolean;
+  /** Its ID, or the first part of its address */
+  workspace: string | null;
+  user: string | null;
+  channels: { id: string; name: string; reason: string; private: boolean }[];
+}
+
+export interface NewChannel {
+  link: string;
+  name: string;
+  reason: string;
+  private: boolean;
+  /** The person's Slack member ID, asked for once */
+  user: string;
+  /** For a report: both are members */
+  shared: boolean;
+}
+
 export interface Bridge {
   /** Leave out the person for the one the command line works on */
   start(personId?: string): Promise<Reply<Start>>;
@@ -240,6 +261,9 @@ export interface Bridge {
   /** Open GitHub's page for making a token */
   tokenPage(kind: 'one' | 'all'): Promise<Reply<null>>;
   showLogs(): Promise<Reply<null>>;
+  slack(personId: string): Promise<Reply<Slack>>;
+  addChannel(personId: string, channel: NewChannel): Promise<Reply<Slack>>;
+  removeChannel(personId: string, id: string): Promise<Reply<Slack>>;
   open(personId?: string, periodId?: string): Promise<Reply<Snapshot>>;
   edit(edit: Edit): Promise<Reply<Snapshot>>;
   undo(): Promise<Reply<Snapshot>>;
