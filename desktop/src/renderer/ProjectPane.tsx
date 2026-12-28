@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { type Credit, type Edit, ROUTINE, UNSORTED } from '../shared/types';
 import { HIDDEN, OUT, type Row } from './Projects';
@@ -67,6 +67,7 @@ export function ProjectPane({
   edit,
   openLink,
   said,
+  typing,
   disabled,
 }: {
   row: Row;
@@ -76,10 +77,17 @@ export function ProjectPane({
   openLink: (key: string) => void;
   /** What the person says they did here */
   said: string;
+  /** Whether there is something typed that isn't saved */
+  typing: (on: boolean) => void;
   disabled: boolean;
 }) {
   const [name, setName] = useState<string | null>(null);
   const [words, setWords] = useState(said);
+  const unsaved = words.trim() !== said;
+  useEffect(() => {
+    typing(unsaved);
+    return () => typing(false);
+  }, [typing, unsaved]);
   const projects = rows
     .filter((r) => r.isProject && r.id !== row.id)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -170,7 +178,7 @@ export function ProjectPane({
                 onChange={(e) => setWords(e.target.value)}
               />
             </div>
-            {words.trim() !== said && (
+            {unsaved && (
               <Button type="submit" disabled={disabled}>
                 Save
               </Button>

@@ -1,6 +1,5 @@
 import {
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -12,6 +11,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { splitCitations } from '../shared/citations';
 import type { AgentName, Draft, DraftInfo, FolderFile } from '../shared/types';
 import { asOneText } from './folder';
 import type { Person } from './log';
@@ -24,6 +24,8 @@ import { ProblemError } from './problem';
  */
 const DRAFT = 'draft.md';
 const ABOUT = 'about.json';
+/** Where a draft is put together. One that is there was never finished. */
+const UNFINISHED = '.work-chronicler-draft';
 const AboutSchema = z.object({
   agent: z.enum(['codex', 'claude']),
   created: z.iso.datetime(),
@@ -65,24 +67,20 @@ export function evidenceIn(files: FolderFile[]): Record<string, string> {
   return evidence;
 }
 
-const REFERENCES = /\[(\d+(?:\s*[,;–-]\s*\d+)*)\]/g;
-
 /** The numbers a draft refers to, ranges written out */
-export function referencesIn(text: string): string[] {
-  const numbers = new Set<string>();
-  for (const [, list] of text.matchAll(REFERENCES)) {
-    for (const part of list!.split(/[,;]/)) {
-      const [from, to] = part.split(/[–-]/).map((n) => Number(n));
-      numbers.add(String(from));
-      if (to !== undefined && to > from! && to - from! < 1000)
-        for (let n = from! + 1; n <= to; n++) numbers.add(String(n));
-    }
-  }
-  return [...numbers];
-}
+export const referencesIn = (text: string): string[] => [
+  ...new Set(
+    splitCitations(text).flatMap((part) =>
+      typeof part === 'string' ? [] : part.flatMap((c) => c.numbers),
+    ),
+  ),
+];
 
 export const withoutReferences = (text: string): string =>
-  text.replace(REFERENCES, '').replace(/ +(?=[.,;:!?]|$)/gm, '');
+  splitCitations(text)
+    .filter((part) => typeof part === 'string')
+    .join('')
+    .replace(/ +(?=[.,;:!?]|$)/gm, '');
 
 /**
  * Check what the agent wrote, and save it with its copy.
@@ -104,10 +102,10 @@ export function saveDraft(
       'The answer refers to none of your records, so it wasn’t saved. Try again.',
     );
   }
-  let work: string | undefined;
+  const work = join(person.outputsDir, UNFINISHED);
   try {
-    mkdirSync(person.outputsDir, { recursive: true });
-    work = mkdtempSync(join(person.outputsDir, '.draft-'));
+    clearUnfinished(person);
+    mkdirSync(work, { recursive: true });
     const about = { agent, created: new Date().toISOString() };
     for (const file of [
       ...files,
@@ -128,7 +126,7 @@ export function saveDraft(
       join(person.outputsDir, `${prefix(person, period)}${last + 1}`),
     );
   } catch (error) {
-    if (work) rmSync(work, { recursive: true, force: true });
+    clearUnfinished(person);
     throw new ProblemError(
       'The draft couldn’t be saved',
       (error as Error).message,
@@ -137,6 +135,10 @@ export function saveDraft(
     );
   }
 }
+
+/** Remove what a crash left of a draft that was being saved */
+export const clearUnfinished = (person: Where): void =>
+  rmSync(join(person.outputsDir, UNFINISHED), { recursive: true, force: true });
 
 /** This quarter's drafts, the latest first */
 export function listDrafts(person: Where, period: string): DraftInfo[] {

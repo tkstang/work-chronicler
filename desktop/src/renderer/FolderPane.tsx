@@ -145,6 +145,8 @@ interface PaneProps {
   edit: (edit: Edit) => Promise<boolean>;
   show: (view: FolderView) => void;
   choose: (id: string) => void;
+  /** Whether there is something typed that isn't saved */
+  typing: (on: boolean) => void;
   disabled: boolean;
 }
 
@@ -154,19 +156,44 @@ export function FolderPane({
 }: PaneProps & { view: FolderView }) {
   return (
     <div {...stylex.props(styles.body)}>
-      {view === 'folder' && <Overview {...props} />}
+      {view === 'folder' && (
+        <Overview
+          // What is typed belongs to one person's quarter
+          key={`${props.snapshot.personId} ${props.snapshot.period.id} ${props.snapshot.questions}`}
+          {...props}
+        />
+      )}
       {view === 'sent' && <AsSent {...props} />}
       {view === 'out' && <LeftOut {...props} />}
       {view === 'gaps' && <Gaps {...props} />}
       {view === 'find' && <Find {...props} />}
       {view === 'new' && <New {...props} />}
-      {view === 'draft' && <DraftView snapshot={props.snapshot} />}
+      {view === 'draft' && (
+        <DraftView
+          // A new draft is shown when it arrives
+          key={props.snapshot.drafts[0]?.id}
+          snapshot={props.snapshot}
+        />
+      )}
     </div>
   );
 }
 
-function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
+function Overview({
+  snapshot,
+  rows,
+  edit,
+  show,
+  choose,
+  typing,
+  disabled,
+}: PaneProps) {
   const [questions, setQuestions] = useState(snapshot.questions);
+  const unsaved = questions.trim() !== snapshot.questions;
+  useEffect(() => {
+    typing(unsaved);
+    return () => typing(false);
+  }, [typing, unsaved]);
   const inside = snapshot.records.filter((r) => r.inFolder);
   const unnamed = rows.filter((r) => snapshot.unnamed.includes(r.id));
   const loose = rows.find((r) => r.id === 'none');
@@ -266,7 +293,7 @@ function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
             onChange={(e) => setQuestions(e.target.value)}
           />
         </div>
-        {questions.trim() !== snapshot.questions && (
+        {unsaved && (
           <Button type="submit" disabled={disabled}>
             Save questions
           </Button>

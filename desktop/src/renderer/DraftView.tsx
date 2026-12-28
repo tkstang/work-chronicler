@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
 import { Fragment, useEffect, useState } from 'react';
 
+import { splitCitations } from '../shared/citations';
 import {
   AGENT_LABEL,
   type Draft,
@@ -162,44 +163,38 @@ function Text({ draft }: { draft: Draft }) {
     const heading = /^#+ (.*)$/s.exec(block)?.[1];
     const item = /^[-*] (.*)$/s.exec(block)?.[1];
     const words = (heading ?? item ?? block).replace(/\*\*/g, '');
-    const shownRef = open?.startsWith(`${at}:`) ? open.split(':')[1]! : null;
-    const content = words
-      .split(/(\[\d+(?:\s*[,;–-]\s*\d+)*\])/)
-      .map((part, i) =>
-        i % 2 === 0 ? (
-          // The parts of a finished text never move
-          // oxlint-disable-next-line react/no-array-index-key
-          <Fragment key={i}>{part}</Fragment>
-        ) : (
-          // oxlint-disable-next-line react/no-array-index-key
-          <Fragment key={i}>
-            {part
-              .slice(1, -1)
-              .split(/\s*[,;]\s*/)
-              .map((number) => {
-                const known =
-                  (number.split(/\s*[–-]\s*/)[0] ?? '') in draft.evidence;
-                const key = `${at}:${number}`;
-                return (
-                  <button
-                    key={number}
-                    type="button"
-                    aria-expanded={known ? open === key : undefined}
-                    disabled={!known}
-                    onClick={() => setOpen(open === key ? null : key)}
-                    {...stylex.props(
-                      styles.ref,
-                      open === key && styles.refOpen,
-                      !known && styles.refUnknown,
-                    )}
-                  >
-                    {number}
-                  </button>
-                );
-              })}
-          </Fragment>
-        ),
-      );
+    const parts = splitCitations(words);
+    const cited = parts
+      .flatMap((part) => (typeof part === 'string' ? [] : part))
+      .find((citation) => open === `${at}:${citation.label}`);
+    const content = parts.map((part, i) => (
+      // The parts of a finished text never move
+      // oxlint-disable-next-line react/no-array-index-key
+      <Fragment key={i}>
+        {typeof part === 'string'
+          ? part
+          : part.map(({ label, numbers }) => {
+              const known = numbers.some((n) => n in draft.evidence);
+              const key = `${at}:${label}`;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-expanded={known ? open === key : undefined}
+                  disabled={!known}
+                  onClick={() => setOpen(open === key ? null : key)}
+                  {...stylex.props(
+                    styles.ref,
+                    open === key && styles.refOpen,
+                    !known && styles.refUnknown,
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+      </Fragment>
+    ));
     return (
       // oxlint-disable-next-line react/no-array-index-key
       <Fragment key={at}>
@@ -215,10 +210,9 @@ function Text({ draft }: { draft: Draft }) {
             {content}
           </p>
         )}
-        {shownRef && (
+        {cited && (
           <p {...stylex.props(styles.evidence)}>
-            {shownRef
-              .split(/\s*[–-]\s*/)
+            {cited.numbers
               .map((number) => draft.evidence[number])
               .filter(Boolean)
               .join('\n')}

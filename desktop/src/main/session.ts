@@ -16,6 +16,7 @@ import {
 } from '../shared/types';
 import { type Choices, loadChoices, saveChoices } from './choices';
 import {
+  clearUnfinished,
   draftPath,
   draftRequest,
   listDrafts,
@@ -70,6 +71,16 @@ const fingerprint = ({ title, text, state }: LogRecord): string =>
 
 const looksOf = (records: LogRecord[]) =>
   Object.fromEntries(records.map((r) => [r.key, fingerprint(r)]));
+
+/**
+ * The first choice or request in a quarter is made with all of it on show,
+ * apart from what the saved filter hides. Whatever comes later is new until
+ * the person says they've looked.
+ */
+const withLooks = (choices: Choices, records: LogRecord[]): Choices => ({
+  ...choices,
+  seen: choices.seen ?? looksOf(records.filter((r) => !r.hidden)),
+});
 
 interface Opened {
   person: Person;
@@ -171,6 +182,7 @@ export class Session {
       );
     }
     const choices = loadChoices(person, period.id);
+    clearUnfinished(person);
     // Only now that everything could be read does it replace what is shown
     this.cancel();
     this.people = people;
@@ -338,7 +350,15 @@ export class Session {
               .slice(0, 10_000),
           };
         case 'seen':
-          return { ...choices, seen: looksOf(records) };
+          // Only what is on show: something that is out now and comes back
+          // later still needs a look
+          return {
+            ...choices,
+            seen: {
+              ...choices.seen,
+              ...looksOf(records.filter(mayGo(choices))),
+            },
+          };
       }
     };
     const changed = change();
@@ -409,6 +429,13 @@ export class Session {
 
   /** One request at a time. An answer that comes after Stop is dropped. */
   private async run(agent: AgentName, text: string): Promise<string> {
+    const opened = this.current();
+    if (!opened.choices.seen) {
+      // Whatever becomes of the request, this is what the person had seen
+      const choices = withLooks(opened.choices, opened.records);
+      saveChoices(opened.person, opened.period, choices);
+      opened.choices = choices;
+    }
     const running = new AbortController();
     this.running = running;
     let reply: string;
@@ -558,9 +585,7 @@ export class Session {
 
   private replace(choices: Choices): void {
     const opened = this.current();
-    // The first choice in a quarter is made with all of it on show. Whatever
-    // comes later is new until the person says they've looked.
-    const kept = { ...choices, seen: choices.seen ?? looksOf(opened.records) };
+    const kept = withLooks(choices, opened.records);
     saveChoices(opened.person, opened.period, kept);
     this.before = opened.choices;
     opened.choices = kept;

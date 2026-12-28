@@ -1,4 +1,12 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -149,6 +157,58 @@ it('waits for a look at what is new or changed', async () => {
   expect(later.sent[0]).not.toContain('Also new');
 });
 
+it.each(['Done [1]', new Error('Out of usage')])(
+  'knows what was new after a first request with nothing chosen (%s)',
+  async (reply) => {
+    const answer: Ask = () =>
+      typeof reply === 'string'
+        ? Promise.resolve(reply)
+        : Promise.reject(reply);
+    const { session, snapshot } = await open(answer);
+    await session.write(snapshot.revision, 'codex').catch(() => {});
+    addChange(ws.mine, 3, 'Brand new');
+    const later = await open(answer);
+    expect(later.snapshot.fresh).toEqual([later.key('Brand new')]);
+  },
+);
+
+it('still wants a look at something that was out when they looked', async () => {
+  const { session } = await open('Done [1]');
+  session.edit({ type: 'ask', text: 'What went well?' });
+  addChange(ws.mine, 3, 'In a repository', { repo: 'other' });
+  addChange(ws.mine, 4, 'Hidden by a filter');
+  addChange(ws.mine, 5, 'On show');
+  cpSync(ws.mine, join(ws.root, 'copy'), { recursive: true });
+  renameSync(join(ws.root, 'copy'), join(ws.mine, 'filtered'));
+  rmSync(join(ws.mine, 'filtered/pull-requests/acorn/shop/2026-07-15_4.md'));
+
+  const later = await open('Done [1]');
+  const place = 'github|acorn/other';
+  later.session.edit({ type: 'tick', place, on: false });
+  expect(later.session.edit({ type: 'seen' }).fresh).toEqual([]);
+  expect(later.session.edit({ type: 'tick', place, on: true }).fresh).toEqual([
+    later.key('In a repository'),
+  ]);
+  rmSync(join(ws.mine, 'filtered'), { recursive: true });
+  expect((await later.session.open()).fresh.sort()).toEqual(
+    [later.key('In a repository'), later.key('Hidden by a filter')].sort(),
+  );
+});
+
+it('clears away what a crash left of a draft, and nothing else', async () => {
+  mkdirSync(join(outputs, '.work-chronicler-draft/evidence'), {
+    recursive: true,
+  });
+  mkdirSync(join(outputs, 'self-review-2026-Q3-draft-notes'));
+  writeFileSync(join(outputs, '.draft-of-mine'), 'Keep');
+  const { snapshot } = await open('Done [1]');
+  expect(snapshot.drafts).toEqual([]);
+  expect(readdirSync(outputs).sort()).toEqual([
+    '.draft-of-mine',
+    'self-review-2026-Q3-draft-notes',
+  ]);
+});
+
 it('does not save an answer that refers to none of the records', async () => {
   const { session, snapshot } = await open('I can’t help with that [7].');
   await expect(session.write(snapshot.revision, 'codex')).rejects.toMatchObject(
@@ -171,7 +231,7 @@ it('keeps a report’s drafts with the report', async () => {
 });
 
 it('understands lists and ranges of references', () => {
-  const text = 'Led it [3], tested it [5, 7–9]. See [the plan] and [2026].';
+  const text = 'Led it [03], tested it [5, 7–9]. See [the plan] and [2026].';
   expect(referencesIn(text)).toEqual(['3', '5', '7', '8', '9', '2026']);
   expect(withoutReferences('Led it [3], tested it [5, 7–9].')).toBe(
     'Led it, tested it.',

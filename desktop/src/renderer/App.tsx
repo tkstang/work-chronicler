@@ -138,6 +138,7 @@ export function App() {
   /** What became of the last Save or Copy */
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  const [typing, setTyping] = useState(false);
   const [running, setRunning] = useState<'sort' | 'write' | null>(null);
 
   /** Show what came back: the new state, or why there is none */
@@ -470,6 +471,7 @@ export function App() {
                   edit={edit}
                   openLink={(key) => window.chronicler.openLink(key)}
                   said={snapshot.said[row.id] ?? ''}
+                  typing={setTyping}
                   disabled={locked}
                 />
               ) : (
@@ -480,6 +482,7 @@ export function App() {
                   edit={edit}
                   show={setView}
                   choose={setChosen}
+                  typing={setTyping}
                   disabled={locked}
                 />
               )}
@@ -500,7 +503,9 @@ export function App() {
                 ) : (
                   <>
                     <p {...stylex.props(styles.dim)}>
-                      {done ?? about(snapshot, agent)}
+                      {typing
+                        ? 'Save what you typed first, or it won’t be in the draft.'
+                        : (done ?? about(snapshot, agent))}
                     </p>
                     <div {...stylex.props(styles.controls)}>
                       {snapshot.fresh.length > 0 ? (
@@ -517,7 +522,9 @@ export function App() {
                         agent && (
                           <Button
                             primary
-                            disabled={locked || nothing || running !== null}
+                            disabled={
+                              locked || nothing || typing || running !== null
+                            }
                             onClick={() => write(agent.name)}
                           >
                             Write draft

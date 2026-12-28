@@ -75,14 +75,15 @@ folder calls the project by a number until you keep or change its name.
 
 Choose **Write draft**. Codex or Claude Code writes it in the background from exactly
 the folder you see, with the same limits as for sorting. Under **Questions to answer**
-you can paste the questions from your review form first.
+you can paste the questions from your review form first, and save them.
 
 When it's done, click a number in the draft to read the record behind a claim. The app
 warns about numbers that aren't in the folder. It can't check that a record shows what
 the sentence says, so do that yourself. **Copy draft** copies the text without numbers.
 
 - **Something new:** if records came in or changed since you last looked, the app shows
-  them first and waits until you choose **I've looked**.
+  them first, and writes nothing until you choose **I've looked**. Sorting shows its own
+  list of what it would send.
 - **Stop:** saves nothing, and leaves earlier drafts alone.
 - **Trying again:** always uses the folder as it is then.
 

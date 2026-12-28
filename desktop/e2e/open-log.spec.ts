@@ -47,7 +47,7 @@ const say = (answer) => setTimeout(() => {
   if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: answer }));
   for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: answer } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
 }, 700);
-if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70].\\n\\n## To check\\n\\nWhat [9999] shows.');
+if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70], after three tries [3–5].\\n\\n## To check\\n\\nWhat [9999] shows.');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
 const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
@@ -332,6 +332,13 @@ test('writes a draft, and looks before it sends anything new', async () => {
       .getByRole('button', { name });
 
   await button('Leave it unsorted').click();
+  await page.getByLabel('Questions to answer').fill('Only for Mara');
+  await expect(button('Write draft')).toBeDisabled();
+  await page.getByLabel('Whose work').selectOption({ index: 1 });
+  await button('Leave it unsorted').click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue('');
+  await page.getByLabel('Whose work').selectOption({ index: 0 });
+  await button('Leave it unsorted').click();
   await page.getByLabel('Questions to answer').fill('What went well?');
   await button('Save questions').click();
   await expect(button('Save questions')).toBeHidden();
@@ -348,6 +355,13 @@ test('writes a draft, and looks before it sends anything new', async () => {
   await expect(page.locator('article')).toContainText(
     'change, acorn/printer, merged: Test a late receipt, step 1',
   );
+  await button('3–5').click();
+  for (const step of [
+    'the checkout, step 2',
+    'the checkout, step 3',
+    'a late receipt, step 2',
+  ])
+    await expect(page.locator('article')).toContainText(step);
   await page.screenshot({ path: test.info().outputPath('1-draft.png') });
   await button('Copy draft').click();
   await expect(button('Copied')).toBeVisible();
