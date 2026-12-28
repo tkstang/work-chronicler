@@ -17,6 +17,10 @@ const bridge: Bridge = {
   },
   tokenPage: (kind) => ipcRenderer.invoke('token-page', kind),
   showLogs: () => ipcRenderer.invoke('show-logs'),
+  connectJira: (login, person) =>
+    ipcRenderer.invoke('connect-jira', login, person),
+  lookInJira: (quarter, person) =>
+    ipcRenderer.invoke('look-in-jira', quarter, person),
   slack: (person) => ipcRenderer.invoke('slack', person),
   addChannel: (person, channel) =>
     ipcRenderer.invoke('add-channel', person, channel),

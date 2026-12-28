@@ -12,6 +12,7 @@ import type {
 } from '../shared/types';
 import { type CardProps, type Plan, styles as card, type Work } from './Card';
 import { GitHubCard } from './GitHubCard';
+import { JiraCard } from './JiraCard';
 import { color } from './tokens.stylex';
 import { Button, Select } from './ui';
 import { KINDS, SOURCES } from './words';
@@ -113,6 +114,7 @@ const THEN = [
 /** In the order they are read */
 const CARDS: [ReadSource, (props: CardProps) => React.ReactNode][] = [
   ['github', GitHubCard],
+  ['jira', JiraCard],
 ];
 
 const total = (counts: Counts) =>
@@ -353,13 +355,15 @@ export function GetWork({
           {reading ? (
             <>
               <p role="status">
-                {now
-                  ? `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
-                  : `Looking for work in ${SOURCES[reading]}…`}
+                {!now
+                  ? `Looking for work in ${SOURCES[reading]}…`
+                  : now.total === null
+                    ? `Reading from ${SOURCES[reading]}, ${now.done.toLocaleString('en-US')} so far.`
+                    : `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`}
               </p>
               <progress
                 aria-label={`Read from ${SOURCES[reading]}`}
-                value={now?.done}
+                value={now?.total === null ? undefined : now?.done}
                 max={now?.total || undefined}
                 {...stylex.props(styles.bar)}
               />

@@ -4,7 +4,7 @@ Applies inside `desktop/`. The repository-root AGENTS file stays authoritative.
 
 ## What it is
 
-An Electron app that reads GitHub into a work log or opens the one the command
+An Electron app that reads GitHub and Jira into a work log or opens the one the command
 line made, has the user's own Codex or Claude Code sort one quarter into
 projects, and remembers the user's corrections. `src/main` does all the work, `src/preload` is the only
 door between it and the window, and `src/renderer` shows what it is told.
@@ -29,14 +29,18 @@ door between it and the window, and `src/renderer` shows what it is told.
 - **The agent gets no tools.** It runs in an empty folder on its existing
   sign-in, and the text goes in over standard input. The app never handles its
   sign-in.
-- **The GitHub token stays in the main process.** It goes from the window to
-  `Setup.connect` once and into the profile's `.env`, and never back, into an
-  agent's environment, a log line or an error.
+- **Tokens stay in the main process.** One goes from the window to
+  `Setup.connectGitHub` or `connectJira` once and into the profile's `.env`, and
+  never back, into an agent's environment, a log line or an error. Jira's goes
+  only to the address the person gave, and what a site answers is never shown.
+- **What was left out stays out.** Before a reader adds something, it asks the
+  source whether the log has it under an earlier name or key. It never guesses,
+  and adds nothing while the source can't say.
 - **The window imports no Electron and no Node.** It gets no file paths beyond
   those in an error message.
 - Style with StyleX and the colors in `src/renderer/tokens.stylex.ts`.
-- Use invented data only, from `test-support/`. `github.ts` there answers for
-  GitHub, so no test reaches the real one. For a manual run,
+- Use invented data only, from `test-support/`. `github.ts` and `jira.ts`
+  there answer for GitHub and Jira, so no test reaches a real one. For a manual run,
   set `WORK_CHRONICLER_HOME` to a temporary directory.
 
 ## Commands

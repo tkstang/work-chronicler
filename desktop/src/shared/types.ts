@@ -162,7 +162,7 @@ export interface Agents {
 }
 
 export interface Problem {
-  /** `token`: GitHub has to be connected again */
+  /** `token`: the source has to be connected again */
   kind: 'no-log' | 'cancelled' | 'failed' | 'token';
   title: string;
   detail: string;
@@ -177,7 +177,7 @@ export interface SortResult {
 }
 
 /** The sources the app reads itself */
-export type ReadSource = 'github';
+export type ReadSource = 'github' | 'jira';
 
 /** What there is to read work with, before anything is read */
 export interface Start {
@@ -191,6 +191,14 @@ export interface Start {
     connected: boolean;
     /** The accounts in the settings, and how much of each */
     places: string[];
+  };
+  jira: {
+    /** The addresses there is a token for */
+    sites: string[];
+    /** What to fill in for the one to connect next, as far as it's known */
+    login: Omit<JiraLogin, 'token'>;
+    /** The projects in the settings */
+    projects: string[];
   };
   quarters: { id: string; label: string; months: string }[];
   suggested: string;
@@ -209,13 +217,32 @@ export interface Place {
   known: boolean;
 }
 
+export interface JiraLogin {
+  /** `acorn.atlassian.net`, or a link to a page there */
+  site: string;
+  email: string;
+  token: string;
+}
+
+/** A project somebody has tickets in */
+export interface JiraProject {
+  id: string;
+  /** Its key, with the site when there are several */
+  label: string;
+  name: string;
+  tickets: number;
+  /** In the settings already */
+  known: boolean;
+}
+
 /** How many records there are of each kind */
 export type Counts = Partial<Record<RecordKind, number>>;
 
 export interface ReadProgress {
   source: ReadSource;
   done: number;
-  total: number;
+  /** Null when the source doesn't say how many there are */
+  total: number | null;
   counts: Counts;
   /** Repositories, projects or channels, most first */
   places: [name: string, count: number][];
@@ -271,9 +298,16 @@ export interface Bridge {
   ): Promise<Reply<ReadResult>>;
   stopReading(): Promise<Reply<null>>;
   onProgress(listen: (now: ReadProgress) => void): () => void;
-  /** Open GitHub's page for making a token */
-  tokenPage(kind: 'one' | 'all'): Promise<Reply<null>>;
+  /** Open the page for making a token, for GitHub or for Jira */
+  tokenPage(kind: 'one' | 'all' | 'jira'): Promise<Reply<null>>;
   showLogs(): Promise<Reply<null>>;
+  /** Check a token with Jira and keep it. It is never given back. */
+  connectJira(login: JiraLogin, personId?: string): Promise<Reply<Start>>;
+  /** The projects the person has tickets of a quarter in */
+  lookInJira(
+    quarter: string,
+    personId?: string,
+  ): Promise<Reply<{ projects: JiraProject[]; problems: string[] }>>;
   slack(personId: string): Promise<Reply<Slack>>;
   addChannel(personId: string, channel: NewChannel): Promise<Reply<Slack>>;
   removeChannel(personId: string, id: string): Promise<Reply<Slack>>;

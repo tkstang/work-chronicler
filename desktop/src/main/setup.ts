@@ -5,6 +5,8 @@ import { getWorkspaceRoot } from '@workspace/resolver';
 
 import type {
   Counts,
+  JiraLogin,
+  JiraProject,
   Place,
   ReadProgress,
   ReadResult,
@@ -12,6 +14,7 @@ import type {
   Start,
 } from '../shared/types';
 import { GitHubReader } from './from-github';
+import { JiraReader } from './from-jira';
 import type { Person } from './log';
 import { recentQuarters } from './period';
 import { ProblemError } from './problem';
@@ -54,8 +57,10 @@ export interface SourceReader {
  */
 export class Setup {
   readonly github = new GitHubReader();
+  readonly jira = new JiraReader();
   private readonly readers: Record<ReadSource, SourceReader> = {
     github: this.github,
+    jira: this.jira,
   };
   private running: AbortController | null = null;
 
@@ -65,6 +70,7 @@ export class Setup {
       name: target?.person.name ?? null,
       report: target?.person.report ?? false,
       github: this.github.start(target),
+      jira: this.jira.start(target),
       ...recentQuarters(new Date()),
       folder: getWorkspaceRoot().replace(homedir(), '~'),
     };
@@ -81,6 +87,20 @@ export class Setup {
   ): Promise<{ places: Place[]; problems: string[] }> {
     return this.run(this.github, (signal) =>
       this.github.look(findTarget(personId), period, signal),
+    );
+  }
+
+  async connectJira(login: JiraLogin, personId?: string): Promise<Start> {
+    await this.jira.connect(login, findTarget(personId));
+    return this.start(personId);
+  }
+
+  lookInJira(
+    period: string,
+    personId?: string,
+  ): Promise<{ projects: JiraProject[]; problems: string[] }> {
+    return this.run(this.jira, (signal) =>
+      this.jira.look(findTarget(personId), period, signal),
     );
   }
 

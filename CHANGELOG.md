@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Mac app starts a log by itself: paste a GitHub token, tick the places you
   worked in, and it reads a quarter of your changes and reviews. Later it
   reads what is new. It reads the changes of someone who reports to you too. It uses the command line's profile and settings.
+- The Mac app reads Jira too: connect with your address, email and an API
+  token, tick the projects you have tickets in, and it adds the ones you
+  resolved in a quarter and the open ones created in it. A ticket that moved
+  to another project keeps its key in the log, so work you left out stays out.
 - The Mac app shows and changes the list of Slack channels that messages may
   come from, the same one as `slack channels`.
 

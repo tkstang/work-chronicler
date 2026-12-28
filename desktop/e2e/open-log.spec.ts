@@ -23,6 +23,7 @@ import {
 } from '@playwright/test';
 
 import { FakeGitHub, TOKEN } from '../test-support/github';
+import { FakeJira, JIRA_EMAIL, JIRA_TOKEN } from '../test-support/jira';
 import {
   addChange,
   addMessage,
@@ -542,6 +543,147 @@ for (const scheme of ['light', 'dark'] as const) {
       await button('Done').click();
       await expect(page.getByRole('dialog')).toBeHidden();
       expect(await page.content()).not.toContain(TOKEN);
+      expect(errors).toEqual([]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`adds tickets from Jira (${scheme})`, async () => {
+    const jira = new FakeJira();
+    jira.pageSize = 5;
+    for (let n = 1; n <= 24; n++)
+      jira.tickets.push({
+        id: n,
+        key: n % 4 ? `SHOP-${n}` : `PAY-${n}`,
+        summary: `Plan the checkout, step ${n}`,
+        created: at(n),
+        resolved: n % 3 ? at(n + 30) : null,
+      });
+    jira.tickets.push({ id: 90, key: 'HOME-1', summary: 'Plant beans' });
+    const server = createServer((request, response) => {
+      let sent = '';
+      request.on('data', (part) => (sent += part));
+      request.on('end', () => {
+        const { status, body, headers } = jira.answer(
+          new URL(request.url ?? '', 'https://acorn.atlassian.net'),
+          request.headers.authorization ?? null,
+          sent,
+        );
+        // Slow enough to see it arrive
+        setTimeout(() => {
+          response.writeHead(status, {
+            'content-type': 'application/json',
+            ...headers,
+          });
+          response.end(JSON.stringify(body));
+        }, 150);
+      });
+    });
+    await new Promise<void>((listening) => server.listen(0, listening));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const page = await launch(scheme);
+      const shot = (name: string) =>
+        page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+      await app.evaluate(({ shell }, base) => {
+        const real = globalThis.fetch;
+        // Anything else would reach the real Jira
+        globalThis.fetch = (url, init) =>
+          String(url).startsWith('https://acorn.atlassian.net/')
+            ? real(
+                String(url).replace('https://acorn.atlassian.net', base),
+                init,
+              )
+            : Promise.reject(new TypeError('fetch failed', { cause: 'test' }));
+        shell.openExternal = (url) => {
+          (globalThis as { opened?: string }).opened = url;
+          return Promise.resolve();
+        };
+      }, `http://127.0.0.1:${port}`);
+      const button = (name: string) =>
+        page.getByRole('button', { name, exact: true });
+      const card = page.getByRole('region', { name: 'Jira' });
+
+      await button('Get more work').click();
+      await page.getByLabel('From').selectOption('2026-Q3');
+      await button('Get a Jira token').click();
+      expect(
+        await app.evaluate(
+          () => (globalThis as { opened?: string }).opened ?? '',
+        ),
+      ).toBe('https://id.atlassian.com/manage-profile/security/api-tokens');
+      await card.getByLabel('Address of your Jira').fill('acorn.atlassian.net');
+      await card.getByLabel('Email you sign in').fill(JIRA_EMAIL);
+      await card.getByLabel('Jira token').fill('jira-wrong');
+      await button('Connect Jira').click();
+      await expect(card.getByText('didn’t accept the token')).toBeVisible();
+      await shot('1-connect');
+      await card.getByLabel('Jira token').fill(JIRA_TOKEN);
+      await button('Connect Jira').click();
+      await expect(card.getByRole('checkbox', { name: /^SHOP/ })).toBeChecked();
+      await card.getByRole('checkbox', { name: /^HOME/ }).click();
+      await shot('2-projects');
+      await page.setViewportSize({ width: 860, height: 520 });
+      await card
+        .getByRole('checkbox', { name: /^HOME/ })
+        .scrollIntoViewIfNeeded();
+      await shot('3-narrow');
+      await page.setViewportSize({ width: 1180, height: 780 });
+
+      await button('Read what’s new').click();
+      await expect(
+        page.getByText(/Reading from Jira, \d+ so far/),
+      ).toBeVisible();
+      await shot('4-reading');
+      await button('Stop').click();
+      await expect(
+        card.getByText('What was read so far is kept'),
+      ).toBeVisible();
+      await button('Read what’s new').click();
+      await expect(
+        page.getByText('Jira has 24 tickets for this quarter'),
+      ).toBeVisible();
+      await expect(page.getByLabel('Lines')).toContainText('SHOP-1 Plan');
+      await expect(page.getByLabel('Lines')).not.toContainText('beans');
+      await shot('5-arrived');
+
+      // Later, what is read already is told from what isn't
+      await button('Get more work').click();
+      await expect(card.getByText('Reads SHOP and PAY.')).toBeVisible();
+      await button('Look in other projects').click();
+      const known = card.getByRole('checkbox', { name: /^SHOP/ });
+      await expect(known).toBeChecked();
+      await expect(known).toBeDisabled();
+      await expect(
+        card.getByRole('checkbox', { name: /^HOME/ }),
+      ).not.toBeChecked();
+      await shot('6-more');
+      await button('Back to my work').click();
+
+      await button('Settings').click();
+      await expect(
+        page.getByText('There’s a token for acorn.atlassian.net'),
+      ).toBeVisible();
+      await shot('7-settings');
+      await page.setViewportSize({ width: 860, height: 520 });
+      await button('Replace the Jira token').click();
+      await expect(page.getByLabel('Jira token')).toHaveValue('');
+      await expect(page.getByLabel('Address of your Jira')).toHaveValue(
+        'acorn.atlassian.net',
+      );
+      await page.getByLabel('Jira token').scrollIntoViewIfNeeded();
+      await shot('8-replace');
+      await button('Done').click();
+      expect(await page.content()).not.toContain(JIRA_TOKEN);
+      await button('Sort into projects').click();
+      await expect(button('What gets sorted')).toBeVisible();
+      expect(readFileSync(join(home, 'sent'), 'utf-8')).not.toContain(
+        JIRA_TOKEN,
+      );
       expect(errors).toEqual([]);
     } finally {
       server.close();

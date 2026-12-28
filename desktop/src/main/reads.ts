@@ -15,6 +15,7 @@ const SOURCES: Record<ReadSource, { name: string; one: string; many: string }> =
       one: 'change or review',
       many: 'changes or reviews',
     },
+    jira: { name: 'Jira', one: 'ticket', many: 'tickets' },
   };
 
 /** How reading a source ended the last time, by source and quarter */
