@@ -418,6 +418,8 @@ it.each([
   'Password for staging is sunflower',
   'The password is x.',
   'The passcode is 1234',
+  'The passcode is 1234 for today',
+  'Password for staging is sunflower until Monday',
 ])('knows a secret: %s', (text) => {
   expect(hasSecret(text)).toBe(true);
 });
@@ -431,6 +433,8 @@ it.each([
   'The password for staging is wrong',
   'The password is in the vault',
   'The password is required now',
+  'The password is case sensitive',
+  'The password is different for each shop',
   'The new password page is live',
   'The secret is patience',
 ])('lets ordinary words through: %s', (text) => {

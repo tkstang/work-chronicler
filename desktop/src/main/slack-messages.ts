@@ -127,7 +127,9 @@ const SECRETS = [
   // “The password for staging is hunter2”: only what isn't an ordinary word
   /\b(?:password|passcode|pwd|secret|token|api key)\b[^.!?\n]{0,40}\bis\b:?\s*["'`]?(?=\S*[\d!@#$%^&*_])[^\s"'`]{5,}/i,
   // The same with a plain word or a few digits, unless it's how things stand
-  /\b(?:password|passcode|passwd|pwd)\b(?:\s+(?:for|to|of|on)\s[^.!?\n]{1,40}?)?\s+is:?\s+["'`]?(?!(?:not|now|still|also|in|on|at|the|a|an|too|already|being|required|needed|optional|wrong|right|correct|incorrect|invalid|valid|expired|missing|empty|weak|strong|secure|safe|fine|ok|okay|good|fixed|broken|gone|set|reset|changed|updated|rotated|stored|saved|sent|shared|hidden|visible|encrypted|hashed|working|failing)\b)[^\s"'`]+["'`]?\s*(?:[.!?,;)]|$)/im,
+  /\b(?:password|passcode|passwd|pwd)\b(?:\s+(?:for|to|of|on)\s[^.!?\n]{1,40}?)?\s+is:?\s+["'`]?(?!(?:not|now|still|also|in|on|at|the|a|an|too|already|being|required|needed|optional|wrong|right|correct|incorrect|invalid|valid|expired|missing|empty|weak|strong|secure|safe|fine|ok|okay|good|fixed|broken|gone|set|reset|changed|updated|rotated|stored|saved|sent|shared|hidden|visible|encrypted|hashed|working|failing)\b)[^\s"'`]+["'`]?\s*(?:[.!?,;)]|$|(?:until|till|for (?:today|now|this|the next))\b)/im,
+  // Four digits in a row are a code, whatever comes after them
+  /\b(?:password|passcode|passwd|pwd)\b[^.!?\n]{0,40}\bis:?\s+["'`]?[^\s"'`]*\d{4}/i,
   /:\/\/[^\s/:@]+:[^\s/@]+@/,
   /\bshare\.1password\.com\/|\bsend\.bitwarden\.com\/|\bonetimesecret\.com\//i,
 ];
