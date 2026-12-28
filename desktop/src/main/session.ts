@@ -236,6 +236,15 @@ export class Session {
           project(edit.into);
           if (edit.from === edit.into) return choices;
           const { [edit.from]: also, ...said } = choices.said;
+          if (
+            also &&
+            choices.rowsOut.includes(edit.from) &&
+            !choices.rowsOut.includes(edit.into)
+          )
+            throw new ProblemError(
+              'What you wrote about it would come back in',
+              'You left this project out, and there’s a sentence of yours about it. Clear the sentence or put the project back, then merge.',
+            );
           if (also)
             said[edit.into] = [said[edit.into], also].filter(Boolean).join(' ');
           return {

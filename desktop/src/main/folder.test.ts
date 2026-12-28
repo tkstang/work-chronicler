@@ -139,7 +139,9 @@ describe('what was left out', () => {
     addDocument(ws.mine, 'Plan for the redwood launch', 'Private');
     addReview(ws.mine, 7, 'Add a rounding helper', ['2026-07-20T10:00:00Z']);
     addTicket(ws.mine, 'SHOP-12', 'Round the tips');
-    addMessage(ws.mine, 1, 'The counters are not ready yet');
+    const counters =
+      'The counters are not ready yet, and nobody has told the shops';
+    addMessage(ws.mine, 1, counters);
     addDocument(ws.mine, 'Memo', '', { url: null });
     const names: [string, string][] = [
       ['Undo a change, #1', 'Blue Kite'],
@@ -157,10 +159,7 @@ describe('what was left out', () => {
       ['acorn/shop#7 is ready', 'Add a rounding helper'],
       ['Can somebody round the tips', 'SHOP-12 Round the tips'],
       ['Done with SHOP-12', 'SHOP-12 Round the tips'],
-      [
-        'Mara said: the counters are not ready yet',
-        'The counters are not ready yet',
-      ],
+      ['Mara said: the counters are not ready yet', counters],
       ['Notes in https://docs.google.com/document/d/doc-4/edit', 'Memo'],
     ];
     names.forEach(([title], i) => addChange(ws.mine, 100 + i, title));
@@ -218,6 +217,29 @@ describe('what was left out', () => {
     expect(snapshot.unnamed).toEqual([]);
     leaveOut(session, snapshot, 'Redwood');
     expect(everything(session)).not.toMatch(/redwood/i);
+  });
+
+  it('is not in a name through a word as short as HR', async () => {
+    addChange(ws.mine, 1, 'Improve reporting');
+    addChange(ws.mine, 2, 'HR restructuring');
+    const session = await sorted({ 'HR reporting': 'Improve' });
+    leaveOut(session, await session.open(), 'HR');
+    expect(everything(session)).not.toMatch(/\bhr\b/i);
+  });
+
+  it('does not come back with a sentence when projects are merged', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Retry receipts');
+    const session = await sorted({ Payments: 'Split', Receipts: 'Retry' });
+    session.edit({ type: 'say', id: 'p2', text: 'A zebra reorganization' });
+    session.edit({ type: 'row', id: 'p2', on: false });
+    const merge = { type: 'merge', from: 'p2', into: 'p1' } as const;
+    expect(() => session.edit(merge)).toThrow('would come back in');
+    expect(everything(session)).not.toContain('zebra');
+
+    session.edit({ type: 'say', id: 'p2', text: '' });
+    session.edit(merge);
+    expect(everything(session)).not.toMatch(/zebra|receipts/i);
   });
 
   it('is not in a name from before the app kept track, after a move', async () => {

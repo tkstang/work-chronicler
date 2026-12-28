@@ -95,7 +95,7 @@ const wordsIn = (record: LogRecord | { name: string }): string[] =>
     : `${record.title} ${record.text} ${record.where}`
   )
     .toLowerCase()
-    .match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**
  * Projects whose name may repeat something that was left out. The agent
@@ -169,6 +169,8 @@ function namedIn(record: LogRecord): Set<string> {
 /** Shorter titles and messages than this are ordinary words */
 const MIN_TITLE = 6;
 const MIN_MESSAGE = 20;
+/** A message is known by how it starts, because people quote parts */
+const MESSAGE_START = 30;
 
 /**
  * Records in the folder that name one that isn't in it, by number, address
@@ -199,16 +201,20 @@ export function findMentions(
   const titles = new Map<string, string[]>();
   for (const { kind, title } of gone) {
     const words = (
-      kind === 'ticket'
-        ? // It starts with the key, which has been looked for
-          title.replace(/^\S+ /, '')
-        : title.replace(/…$/, '')
+      kind === 'message'
+        ? title.slice(0, MESSAGE_START)
+        : kind === 'ticket'
+          ? // It starts with the key, which has been looked for
+            title.replace(/^\S+ /, '')
+          : title.replace(/…$/, '')
     )
       .toLowerCase()
       .trim();
     const same = titles.get(words);
-    if (same) same.push(title);
-    else if (
+    if (same) {
+      // One of the messages that start like this is enough to look
+      if (kind !== 'message') same.push(title);
+    } else if (
       words.length >= (kind === 'message' ? MIN_MESSAGE : MIN_TITLE) &&
       all.includes(words)
     )
