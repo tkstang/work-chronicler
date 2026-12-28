@@ -7,6 +7,7 @@ import {
   JiraApiError,
   jiraFetch,
   type JiraIssue,
+  JiraPagingError,
   JiraRateLimitError,
   type JiraSearchResponse,
   parseRetryAfter,
@@ -76,6 +77,11 @@ export function explain(
       `What was read so far is kept. Try again ${at ? `after ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'in a while'}.`,
     );
   }
+  if (error instanceof JiraPagingError)
+    return say(
+      `${who} didn’t give the rest of the tickets`,
+      'What was read so far is kept. Try again in a while.',
+    );
   const status = error instanceof JiraApiError ? error.status : null;
   if (status === 401)
     return say(
@@ -123,8 +129,24 @@ export async function checkToken(ask: Ask): Promise<void> {
   if (!me?.accountId) throw new SyntaxError('no account in the answer');
 }
 
-export const search = (ask: Ask, jql: string, fields: string[]) =>
-  searchIssues(ask<JiraSearchResponse>, jql, fields);
+/** @param problems - Gets a line when Jira says it left something out */
+export const search = (
+  ask: Ask,
+  jql: string,
+  fields: string[],
+  problems: string[],
+) =>
+  searchIssues(
+    async (path, options) => {
+      const page = await ask<JiraSearchResponse>(path, options);
+      const line = 'Jira cut a search short, so tickets may be missing.';
+      if (page.warnings?.length && !problems.includes(line))
+        problems.push(line);
+      return page;
+    },
+    jql,
+    fields,
+  );
 
 const addDays = (day: string, days: number) =>
   new Date(new Date(`${day}T00:00:00Z`).getTime() + days * 86_400_000)
@@ -165,6 +187,7 @@ export const inParts = <T>(all: T[]): T[][] =>
 export async function recognize(
   ask: Ask,
   stored: JiraTicketFile[],
+  who: string,
 ): Promise<Map<string, JiraTicketFile>> {
   const byId = new Map<string, JiraTicketFile>();
   for (const part of inParts(stored)) {
@@ -183,27 +206,23 @@ export async function recognize(
     });
     if (issueErrors.length > 0)
       throw new ProblemError(
-        'Jira couldn’t say which tickets you have already',
-        'Try again in a while. Nothing was added, because something you left out could come back.',
+        `${who} couldn’t say which tickets you have already`,
+        'Try again in a while. Nothing from there was added, because something you left out could come back.',
       );
-    const moved = new Set<string>();
     for (const { id, key } of issues) {
       const file = waiting.get(key.toUpperCase());
-      if (!file) {
-        moved.add(id);
-        continue;
-      }
-      byId.set(id, file);
+      if (file) byId.set(id, file);
       waiting.delete(key.toUpperCase());
     }
-    // The answer has the new keys only, so ask which old one each belongs to
+    // The answer has today's keys only, so ask which ticket an old one is
     for (const [key, file] of waiting) {
-      if (moved.size === 0) break;
       try {
         const { id } = await ask<JiraIssue>(
           `/rest/api/3/issue/${encodeURIComponent(key)}?fields=created`,
         );
-        if (moved.delete(id)) byId.set(id, file);
+        // `fetch` may have stored it again under today's key. What was
+        // decided about it is with the old one.
+        byId.set(id, file);
       } catch (error) {
         // Deleted, or out of this account's reach, so none of these is it
         if (!(error instanceof JiraApiError && error.status === 404))

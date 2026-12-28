@@ -223,6 +223,8 @@ export interface Start {
   jira: {
     /** The addresses there is a token for */
     sites: string[];
+    /** Those that use the saved token, so a new one goes to them too */
+    shares: string[];
     /** What to fill in for the one to connect next, as far as it's known */
     login: Omit<JiraLogin, 'token'>;
     /** The projects in the settings */

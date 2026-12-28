@@ -30,6 +30,8 @@ export interface JiraSearchResponse {
   issues: JiraIssue[];
   nextPageToken?: string;
   isLast?: boolean;
+  /** Why some results may be missing, when Jira cut the search short */
+  warnings?: unknown[];
 }
 
 /**
@@ -116,6 +118,11 @@ export async function jiraFetch<T>(
   return response.json() as Promise<T>;
 }
 
+/** The last page of a search can't be reached, so results are incomplete */
+export class JiraPagingError extends Error {
+  override name = 'JiraPagingError';
+}
+
 /**
  * Upper bound on pages per search. It only guards against a server that keeps
  * returning fresh page tokens without ever reaching the end, so it sits far
@@ -148,7 +155,7 @@ export async function* searchIssues(
 
   for (let page = 1; ; page++) {
     if (page > MAX_PAGES) {
-      throw new Error(
+      throw new JiraPagingError(
         `JIRA pagination error: no last page after ${MAX_PAGES} pages, so results are incomplete`,
       );
     }
@@ -171,7 +178,7 @@ export async function* searchIssues(
     // results are incomplete.
     if (response.isLast || !response.nextPageToken) return;
     if (seenPageTokens.has(response.nextPageToken)) {
-      throw new Error(
+      throw new JiraPagingError(
         `JIRA pagination error: the server repeated page token "${response.nextPageToken}" before the last page, so results are incomplete`,
       );
     }

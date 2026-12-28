@@ -6,6 +6,8 @@ import { styles as rows } from './Settings';
 import { color } from './tokens.stylex';
 import { Button, Input, Link } from './ui';
 
+const list = new Intl.ListFormat('en-US');
+
 const styles = stylex.create({
   form: { display: 'flex', flexDirection: 'column', gap: '10px' },
   field: { display: 'flex', flexDirection: 'column', gap: '4px' },
@@ -46,6 +48,9 @@ export function JiraForm({
     onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
       setLogin({ ...login, [key]: e.target.value }),
   });
+  const others = start.jira.shares.filter(
+    (host) => !login.site.toLowerCase().includes(host),
+  );
   // The manager's settings say which Jira a report's tickets are in
   const locked = checking || disabled;
   const fixed = locked || start.report;
@@ -111,8 +116,11 @@ export function JiraForm({
         </p>
       )}
       <p {...stylex.props(styles.small)}>
-        It stays on this Mac and goes only to that address. Jira gives a token
-        everything you can do there; Work Chronicler only reads.
+        It stays on this Mac and goes only to that address
+        {others.length > 0 &&
+          `, and to ${list.format(others)}: one token serves every Jira this log reads`}
+        . Jira gives a token everything you can do there; Work Chronicler only
+        reads.
       </p>
     </form>
   );

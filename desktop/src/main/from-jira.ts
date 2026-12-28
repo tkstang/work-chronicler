@@ -190,6 +190,9 @@ export class JiraReader implements SourceReader {
     const next = sites.find((site) => !connected.includes(site)) ?? sites[0];
     return {
       sites: connected.map(({ host }) => host),
+      shares: sites
+        .filter((_, i) => !target?.config.jira?.instances[i]?.token)
+        .map(({ host }) => host),
       login: { site: next?.host ?? '', email: next?.email ?? '' },
       projects: sites.flatMap((site) =>
         site.projects.map((key) => (sites.length > 1 ? idOf(site, key) : key)),
@@ -276,7 +279,7 @@ export class JiraReader implements SourceReader {
     for (const site of open) {
       const jql = `${assignedTo(site.assignee)} AND ${aroundQuarter(quarter)}`;
       const fields = ['project', 'created', 'resolutiondate'];
-      for await (const issues of search(site.ask, jql, fields))
+      for await (const issues of search(site.ask, jql, fields, problems))
         for (const { fields } of issues) {
           if (!isIn(quarter, fields.resolutiondate, fields.created)) continue;
           const { key, name } = fields.project!;
@@ -328,6 +331,8 @@ export class JiraReader implements SourceReader {
       const logged = await readAllTickets(person.workLog, { strict: true });
       if (adding.length > 0) keepProjects(target, sitesOf(target), adding);
       save(false);
+      /** Files of tickets that were there before */
+      const taken = new Set(logged.map(({ filePath }) => filePath));
       const places = new Map<string, number>();
       const now: Omit<ReadProgress, 'source'> = {
         done: 0,
@@ -335,13 +340,17 @@ export class JiraReader implements SourceReader {
         counts: {},
         places: [],
       };
+      const hosts = new Set(sitesOf(target).map(({ host }) => host));
       for (const site of open) {
         const stored = await recognize(
           site.ask,
           logged.filter(
             ({ frontmatter: { org, url } }) =>
-              org === site.name || hostOf(url) === site.host,
+              hostOf(url) === site.host ||
+              // The site has another address now
+              (org === site.name && !hosts.has(hostOf(url))),
           ),
+          site.host,
         );
         const seen = new Set<string>();
         /** Keep what belongs to the quarter, and update what is in the log */
@@ -355,13 +364,16 @@ export class JiraReader implements SourceReader {
             );
           });
           for (const issue of items) {
-            const where = store(
-              person.workLog,
-              site,
-              project,
-              issue,
-              stored.get(issue.id),
-            );
+            const have = stored.get(issue.id);
+            const path =
+              have?.filePath ??
+              getTicketFilePath(person.workLog, site.name, project, issue.key);
+            if (!have && taken.has(path))
+              throw new ProblemError(
+                `Two Jiras are both called “${site.name}” in this log`,
+                `${issue.key} from ${site.host} would replace a ticket from another one. Give the site another name in ${target.configPath}`,
+              );
+            const where = store(path, site, project, issue, have);
             now.done += 1;
             const { resolutiondate, created } = issue.fields;
             if (isIn(quarter, resolutiondate, created)) {
@@ -377,7 +389,12 @@ export class JiraReader implements SourceReader {
         for (const project of site.projects) {
           const jql = `project = "${project}" AND ${whose} AND ${aroundQuarter(quarter)}`;
           try {
-            for await (const issues of search(site.ask, jql, TICKET_FIELDS))
+            for await (const issues of search(
+              site.ask,
+              jql,
+              TICKET_FIELDS,
+              problems,
+            ))
               take(issues, project);
           } catch (error) {
             // Only what is wrong with this project leaves the others to read
@@ -401,7 +418,12 @@ export class JiraReader implements SourceReader {
           .map(([id]) => id);
         for (const ids of inParts(left)) {
           const jql = `id in (${ids.join(', ')}) AND ${whose}`;
-          for await (const issues of search(site.ask, jql, TICKET_FIELDS))
+          for await (const issues of search(
+            site.ask,
+            jql,
+            TICKET_FIELDS,
+            problems,
+          ))
             take(issues, '');
         }
       }
@@ -422,7 +444,7 @@ export class JiraReader implements SourceReader {
  * @returns The project it's in, as the log has it
  */
 function store(
-  workLog: string,
+  path: string,
   { name, baseUrl }: Site,
   project: string,
   issue: JiraIssue,
@@ -435,11 +457,7 @@ function store(
     Object.assign(ticket, { key, org, project, linkedPRs });
   }
   try {
-    writeMarkdownFile(
-      have?.filePath ?? getTicketFilePath(workLog, name, project, issue.key),
-      ticket,
-      toTicketBody(issue),
-    );
+    writeMarkdownFile(path, ticket, toTicketBody(issue));
   } catch (error) {
     throw notWritten(error);
   }

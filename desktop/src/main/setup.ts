@@ -88,8 +88,10 @@ export class Setup {
   }
 
   async connectGitHub(token: string, personId?: string): Promise<Start> {
-    await this.github.connect(token, findTarget(personId));
-    return this.start(personId);
+    return this.run(this.github, async () => {
+      await this.github.connect(token, findTarget(personId));
+      return this.start(personId);
+    });
   }
 
   look(
@@ -102,8 +104,10 @@ export class Setup {
   }
 
   async connectJira(login: JiraLogin, personId?: string): Promise<Start> {
-    await this.jira.connect(login, findTarget(personId));
-    return this.start(personId);
+    return this.run(this.jira, async () => {
+      await this.jira.connect(login, findTarget(personId));
+      return this.start(personId);
+    });
   }
 
   lookInJira(
@@ -170,7 +174,11 @@ export class Setup {
     reader: SourceReader,
     work: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
-    if (this.running) throw new ProblemError('It’s already reading');
+    if (this.running)
+      throw new ProblemError(
+        'Something else is under way',
+        'Try again when it’s done.',
+      );
     const running = new AbortController();
     this.running = running;
     try {

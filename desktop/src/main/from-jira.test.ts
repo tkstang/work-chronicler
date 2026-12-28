@@ -124,6 +124,7 @@ describe('connecting', () => {
     ];
     expect(setup.start().jira).toEqual({
       sites: [],
+      shares: [],
       login: { site: '', email: '' },
       projects: [],
     });
@@ -134,6 +135,7 @@ describe('connecting', () => {
     });
     expect(start.jira).toEqual({
       sites: ['acorn.atlassian.net'],
+      shares: ['acorn.atlassian.net'],
       login: { site: 'acorn.atlassian.net', email: JIRA_EMAIL },
       projects: [],
     });
@@ -355,6 +357,27 @@ describe('settings that are there', () => {
     expect((await open()).gaps.join()).toContain('may have missed something');
   });
 
+  it('connects one account at a time', async () => {
+    const first = setup.connectJira(LOGIN);
+    await expect(
+      setup.connectJira({ ...LOGIN, email: 'other@example.com' }),
+    ).rejects.toMatchObject({
+      problem: { title: 'Something else is under way' },
+    });
+    await first;
+    expect(setup.start().jira.login.email).toBe(JIRA_EMAIL);
+  });
+
+  it('says which sites share the saved token', () => {
+    configure(`${ACORN}    - name: birch
+      url: https://birch.atlassian.net
+      email: ${JIRA_EMAIL}
+      token: its-own
+      projects: [PAY]
+`);
+    expect(setup.start().jira.shares).toEqual(['acorn.atlassian.net']);
+  });
+
   it('refuses a token of another account', async () => {
     configure(ACORN);
     const before = readFileSync(config(), 'utf-8');
@@ -510,6 +533,66 @@ describe('a ticket that is in the log', () => {
     ]);
   });
 
+  it('stays left out when `fetch` stored it again under its new key', async () => {
+    ready();
+    jira.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-1',
+        summary: 'Redwood',
+        resolved: '2026-07-20T12:00:00Z',
+      },
+    ];
+    await read();
+    const one = session();
+    const { records } = await one.open(undefined, Q3);
+    one.edit({ type: 'leave-out', keys: records.map((r) => r.key), out: true });
+
+    jira.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-9',
+        before: ['SHOP-1'],
+        summary: 'Redwood',
+        created: '2026-02-01T12:00:00Z',
+        resolved: '2026-08-20T12:00:00Z',
+      },
+    ];
+    // What `fetch` left while it was open again: a second one, in Q1
+    const [first] = files();
+    const old = readFileSync(join(ws.mine, 'jira', first!), 'utf-8');
+    writeFileSync(
+      join(ws.mine, 'jira', first!.replace('SHOP-1', 'SHOP-9')),
+      old
+        .replaceAll('SHOP-1', 'SHOP-9')
+        .replace(/createdAt: .*/, 'createdAt: "2026-02-01T12:00:00Z"')
+        .replace(/resolvedAt: .*/, 'resolvedAt: null'),
+    );
+    await read();
+    const again = await open();
+    expect(again.records.map((r) => [r.title, r.out])).toEqual([
+      ['SHOP-1 Redwood', true],
+    ]);
+  });
+
+  it('is never replaced by one from another site of the same name', async () => {
+    ready();
+    jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Acorn’s' }];
+    await read();
+    const birch = new FakeJira();
+    birch.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Birch’s' }];
+    sites['https://birch.atlassian.net'] = birch;
+    configure(`jira:
+  instances:
+    - { name: other, url: https://acorn.atlassian.net, email: ${JIRA_EMAIL}, projects: [] }
+    - { name: acorn, url: https://birch.atlassian.net, email: ${JIRA_EMAIL}, projects: [SHOP] }
+`);
+    await expect(read()).rejects.toMatchObject({
+      problem: { title: 'Two Jiras are both called “acorn” in this log' },
+    });
+    expect(await titles()).toEqual(['SHOP-1 Acorn’s']);
+  });
+
   it('is updated when it moved out of the projects that are read', async () => {
     jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Tips' }];
     await read();
@@ -576,6 +659,29 @@ describe('when something goes wrong', () => {
     jira.tickets = many('SHOP', 1);
   };
   const secondPage = (sent: string) => sent.includes('"nextPageToken"');
+
+  it('says when Jira cuts a search short', async () => {
+    addChange(ws.mine, 1, 'Tips');
+    jira.instead = (path) =>
+      path.endsWith('/search/jql')
+        ? { status: 200, body: { issues: [], isLast: true, warnings: ['x'] } }
+        : undefined;
+    const { problems } = await read();
+    expect(problems).toEqual([
+      'Jira cut a search short, so tickets may be missing.',
+    ]);
+    expect((await open()).gaps.join()).toContain('may have missed something');
+  });
+
+  it('shows nothing of what a site answers when its pages go in circles', async () => {
+    jira.instead = (path) =>
+      path.endsWith('/search/jql')
+        ? { status: 200, body: { issues: [], nextPageToken: JIRA_TOKEN } }
+        : undefined;
+    const problem = await read().catch((error) => JSON.stringify(error));
+    expect(problem).toContain('didn’t give the rest of the tickets');
+    expect(problem).not.toContain(JIRA_TOKEN);
+  });
 
   it('waits as long as Jira says when that is short', async () => {
     pages();
