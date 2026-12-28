@@ -1,0 +1,215 @@
+import { setTimeout } from 'node:timers/promises';
+
+import { ConfigUpdateError } from '@config/config-file';
+import { RateLimitError } from '@core/github/errors';
+import {
+  type JiraAccess,
+  JiraApiError,
+  jiraFetch,
+  type JiraIssue,
+  JiraRateLimitError,
+  type JiraSearchResponse,
+  parseRetryAfter,
+  searchIssues,
+} from '@core/jira/api';
+import type { JiraTicketFile } from '@wc-types/ticket';
+
+import { type describeQuarter, quarterOf } from './period';
+import { ProblemError } from './problem';
+
+type Quarter = ReturnType<typeof describeQuarter>;
+/** One question to one site, as one account */
+export type Ask = <T>(path: string, options?: RequestInit) => Promise<T>;
+
+/** Jira says how long to wait, and mostly it's seconds. A long wait is said. */
+const MAX_WAIT_MS = 90_000;
+const MAX_WAITS = 5;
+
+export const connect =
+  (access: JiraAccess, signal?: AbortSignal): Ask =>
+  async (path, options) => {
+    for (let waits = 0; ; waits++) {
+      try {
+        return await jiraFetch(access, path, {
+          ...options,
+          signal,
+          // The token is for this address and no other
+          redirect: 'manual',
+        });
+      } catch (error) {
+        const until =
+          error instanceof JiraRateLimitError ||
+          (error instanceof JiraApiError && error.status === 503)
+            ? parseRetryAfter(error.retryAfter)
+            : null;
+        const wait = until ? until.getTime() - Date.now() : Infinity;
+        if (wait > MAX_WAIT_MS || waits === MAX_WAITS) throw error;
+        await setTimeout(Math.max(wait, 0), undefined, { signal });
+      }
+    }
+  };
+
+/**
+ * What went wrong at Jira, in words the person can act on. Never what the
+ * site answered: that could be anything, even what it was sent.
+ */
+export function explain(
+  error: unknown,
+  signal?: AbortSignal,
+  who = 'Jira',
+): ProblemError {
+  if (error instanceof ProblemError) return error;
+  if (signal?.aborted)
+    return new ProblemError(
+      'Stopped',
+      'What was read so far is kept.',
+      'cancelled',
+    );
+  const say = (title: string, detail: string, kind?: 'token') =>
+    new ProblemError(title, detail, kind, { cause: error });
+  if (error instanceof ConfigUpdateError)
+    return say('Your settings couldn’t be changed', error.message);
+  if (error instanceof RateLimitError) {
+    const at = error.resetsAt;
+    return say(
+      `${who} won’t answer more questions for now`,
+      `What was read so far is kept. Try again ${at ? `after ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'in a while'}.`,
+    );
+  }
+  const status = error instanceof JiraApiError ? error.status : null;
+  if (status === 401)
+    return say(
+      `${who} didn’t accept the token`,
+      'It may have expired, or belong to another email address. A token with scopes doesn’t work here. Make a new one and paste it.',
+      'token',
+    );
+  if (status === 403)
+    return say(
+      `${who} didn’t let that account in`,
+      'Check that you can open Jira there in a browser.',
+    );
+  if (
+    error instanceof SyntaxError ||
+    status === 404 ||
+    (status !== null && status < 400)
+  )
+    return say(
+      `${who} didn’t answer the way Jira does`,
+      'Open Jira in a browser and copy the address from there.',
+    );
+  if (status !== null)
+    return say(
+      `${who} had a problem`,
+      `It answered with error ${status}. What was read so far is kept. Try again in a while.`,
+    );
+  // How `fetch` says that nobody answered
+  if (error instanceof TypeError && error.cause)
+    return say(
+      `${who} couldn’t be reached`,
+      'Check the address and the connection, then try again. What was read so far is kept.',
+    );
+  return say(
+    `${who} couldn’t be read`,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+/**
+ * Make sure that the site takes the token. Only this question tells: a search
+ * with a token that has expired is answered as for a stranger, with nothing.
+ */
+export async function checkToken(ask: Ask): Promise<void> {
+  const me = await ask<{ accountId?: string } | null>('/rest/api/3/myself');
+  if (!me?.accountId) throw new SyntaxError('no account in the answer');
+}
+
+export const search = (ask: Ask, jql: string, fields: string[]) =>
+  searchIssues(ask<JiraSearchResponse>, jql, fields);
+
+const addDays = (day: string, days: number) =>
+  new Date(new Date(`${day}T00:00:00Z`).getTime() + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+/**
+ * Tickets that were created or resolved around a quarter. A day here starts
+ * when it does in the time zone of the person's Jira profile, so this asks for
+ * a day more on both sides, and {@link isIn} decides.
+ */
+export function aroundQuarter({ start, end }: Quarter): string {
+  const within = (field: string) =>
+    `(${field} >= "${addDays(start, -1)}" AND ${field} < "${addDays(end, 2)}")`;
+  return `(${within('created')} OR ${within('resolved')})`;
+}
+
+/** The app shows a ticket on the day it was resolved, or else created */
+export const isIn = (
+  quarter: { id: string },
+  resolved: string | null,
+  created: string,
+): boolean =>
+  quarterOf(new Date(resolved ?? created).toISOString()) === quarter.id;
+
+/** As many as Jira takes in one question, whatever else is asked */
+const MAX_ISSUES = 100;
+export const inParts = <T>(all: T[]): T[][] =>
+  Array.from({ length: Math.ceil(all.length / MAX_ISSUES) }, (_, i) =>
+    all.slice(i * MAX_ISSUES, (i + 1) * MAX_ISSUES),
+  );
+
+/**
+ * Find out which issue each stored ticket is, by Jira's own ID. A ticket gets
+ * another key when it's moved to another project, and under that one, work the
+ * person left out would come back as new. Jira still answers to the old key.
+ */
+export async function recognize(
+  ask: Ask,
+  stored: JiraTicketFile[],
+): Promise<Map<string, JiraTicketFile>> {
+  const byId = new Map<string, JiraTicketFile>();
+  for (const part of inParts(stored)) {
+    const waiting = new Map(
+      part.map((file) => [file.frontmatter.key.toUpperCase(), file]),
+    );
+    const { issues, issueErrors = [] } = await ask<{
+      issues: JiraIssue[];
+      issueErrors?: unknown[];
+    }>('/rest/api/3/issue/bulkfetch', {
+      method: 'POST',
+      body: JSON.stringify({
+        issueIdsOrKeys: [...waiting.keys()],
+        fields: ['created'],
+      }),
+    });
+    if (issueErrors.length > 0)
+      throw new ProblemError(
+        'Jira couldn’t say which tickets you have already',
+        'Try again in a while. Nothing was added, because something you left out could come back.',
+      );
+    const moved = new Set<string>();
+    for (const { id, key } of issues) {
+      const file = waiting.get(key.toUpperCase());
+      if (!file) {
+        moved.add(id);
+        continue;
+      }
+      byId.set(id, file);
+      waiting.delete(key.toUpperCase());
+    }
+    // The answer has the new keys only, so ask which old one each belongs to
+    for (const [key, file] of waiting) {
+      if (moved.size === 0) break;
+      try {
+        const { id } = await ask<JiraIssue>(
+          `/rest/api/3/issue/${encodeURIComponent(key)}?fields=created`,
+        );
+        if (moved.delete(id)) byId.set(id, file);
+      } catch (error) {
+        // Deleted, or out of this account's reach, so none of these is it
+        if (!(error instanceof JiraApiError && error.status === 404))
+          throw error;
+      }
+    }
+  }
+  return byId;
+}

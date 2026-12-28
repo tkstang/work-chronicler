@@ -9,6 +9,7 @@ import {
   type Start,
 } from '../shared/types';
 import { AgentPick, chosenAgent } from './Agent';
+import { JiraSettings } from './Jira';
 import { SlackSettings } from './Slack';
 import { TokenForm } from './Token';
 import { color } from './tokens.stylex';
@@ -119,6 +120,9 @@ export function Settings({
           )
         )}
       </section>
+      {start && (
+        <JiraSettings start={start} personId={personId} setStart={setStart} />
+      )}
       {personId && <SlackSettings personId={personId} />}
       <section aria-label="Agent" {...stylex.props(styles.row)}>
         <h2 {...stylex.props(styles.h2)}>Agent</h2>

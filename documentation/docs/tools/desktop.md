@@ -1,12 +1,12 @@
 ---
 title: Mac app
-description: "A Mac app that reads your GitHub work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review."
+description: "A Mac app that reads your GitHub and Jira work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review."
 ---
 
 # Mac app
 
-An early Mac app for a work log without a terminal. It reads your GitHub work into
-a log, or opens the one the command line has made. It sorts a quarter into projects
+An early Mac app for a work log without a terminal. It reads your GitHub and
+Jira work into a log, or opens the one the command line has made. It sorts a quarter into projects
 and lets you put the result right. Then it puts the work you choose in a folder, and
 has your agent write a self-review or a report's review from it. There is no
 download yet: you build it from source.
@@ -53,12 +53,48 @@ page on GitHub.
   stays out.
 
 It is the same log and the same settings as the command line's, so `fetch` and the
-other commands work with it. For Jira, use [`fetch`](../getting-started.md).
+other commands work with it.
 For someone who reports to you, the app reads their changes with your token, from where
 your manager profile says. It doesn't read their reviews, and lists that as a gap. If your log has a saved
 [filter](link-analyze-filter.md), new records stay hidden until you run `filter` again.
 
-**Settings** has the token, your Slack channels, the agent and where your logs are.
+**Settings** has the tokens, your Slack channels, the agent and where your logs are.
+
+## Add your tickets from Jira
+
+Jira's tickets go into a log that is there, so start with GitHub. Then choose **Get more
+work**.
+
+1. Under **Jira**, type the address, such as `acorn.atlassian.net`, or paste a link to any
+   page there. Add the email address you sign in with.
+2. Choose **Get a Jira token**. On Atlassian's page choose **Create API token**, not the one
+   with scopes: that kind doesn't work with your Jira's own address. Paste the token and
+   choose **Connect**.
+3. The app shows the projects you have tickets in for that quarter. Untick what doesn't
+   belong in your log, then choose **Read what's new**.
+
+- **What it reads:** tickets assigned to you that were resolved in the quarter, and open
+  ones that were created in it. `fetch` only finds tickets by the day they were created, so
+  the app can find more.
+- **Quarters** start and end in UTC, whatever the time zone of your Jira profile is.
+- **A ticket that changed** is updated when you read its quarter again. One that was resolved
+  later moves to that later quarter.
+- **A ticket that was moved to another project** keeps the key it has in your log, so what
+  you left out stays out. The app asks Jira which ticket an old key belongs to. `fetch`
+  doesn't, and stores a moved ticket again under its new key.
+- **A project that can't be read** doesn't stop the others. The app says which one it was,
+  and lists a gap.
+- **When Jira asks to wait,** the app does so for up to a minute and a half. If it takes
+  longer, it stops and says when to try again.
+
+Projects from your settings are always read, also with several Jira sites. If the
+settings file has a token for a site, that one is used, as in the command line, and you
+change it there. To add a second site,
+choose **Use another Jira token** and type its address. A second account needs its token in
+the [settings file](configuration.md).
+
+For someone who reports to you, the app reads the tickets assigned to them, from the Jira and
+the projects in your manager profile, with your token.
 
 ## Get your messages from Slack
 
@@ -183,8 +219,8 @@ Both include a list of what the log does not have, so that the draft can say so.
 
 Your work only goes to an AI agent when you sort or write a draft. It goes to the
 agent's provider: OpenAI for Codex, Anthropic for Claude Code. Reading GitHub asks
-GitHub, with your token, and nobody else. Reading Slack goes through OpenAI, because
-Codex has the connection.
+GitHub, and reading Jira asks the address you gave, each with its own token, and nobody
+else. Reading Slack goes through OpenAI, because Codex has the connection.
 
 - **Sorting** sends one line per record, with its kind, repository or channel, date and
   title. For a message, the line has the first 120 characters. When projects exist
@@ -201,9 +237,9 @@ those instructions aside.
 
 ## What it stores
 
-Reading GitHub and Slack adds to the log and updates it, the way `fetch` and `import` do. Nothing else in
-the app changes the log. Your token is in the profile's `.env`, which only your
-account can read. The app never shows it again and never gives it to an agent.
+Reading GitHub, Jira and Slack adds to the log and updates it, the way `fetch` and `import`
+do. Nothing else in the app changes the log. Your tokens are in the profile's `.env`, which
+only your account can read. The app never shows them again and never gives them to an agent.
 
 Your projects, corrections, what you left out and the text of files you added are in
 a `desktop/` folder in the profile, or in the report's folder in a manager profile, with
