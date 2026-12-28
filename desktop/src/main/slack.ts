@@ -94,7 +94,7 @@ export function parseLink(text: string): { workspace: string; id: string } {
   return { workspace, id };
 }
 
-/** `T0ACORN` and `acorn` can be one workspace; two of a kind can't */
+/** `T0ACORN` and `acorn` can be one workspace, but nothing here can tell */
 const isId = (workspace: string) => /^[TE][A-Z0-9]+$/.test(workspace);
 
 /** The settings' own reasons are written for the command line */
@@ -126,11 +126,14 @@ export function addChannel(personId: string, channel: NewChannel): Slack {
   const found = find(personId);
   const settings = settingsOf(found);
   const { workspace, id } = parseLink(channel.link);
-  if (
-    settings &&
-    isId(settings.workspace) === isId(workspace) &&
-    settings.workspace !== workspace
-  )
+  if (settings && isId(settings.workspace) !== isId(workspace))
+    refuse(
+      'That link doesn’t say if it’s the same workspace',
+      isId(settings.workspace)
+        ? `This log takes messages from ${settings.workspace}. Open the channel in a browser and paste its address, which has that ID in it.`
+        : `This log takes messages from ${settings.workspace}. In Slack, right-click the channel, then Copy and Copy link.`,
+    );
+  if (settings && settings.workspace !== workspace)
     refuse(
       'That channel is in another workspace',
       `This log takes messages from ${settings.workspace}, and the link is from ${workspace}.`,
