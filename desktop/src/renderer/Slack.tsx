@@ -74,7 +74,7 @@ export function SlackSettings({ personId }: { personId: string }) {
         </p>
         <p {...stylex.props(rows.dim)}>
           Only {whose} own messages from these channels may come into the log.
-          The app can’t read Slack yet: the import skill does, from this list.
+          Get more work reads the public ones, and the import skill all of them.
         </p>
       </div>
       <Button

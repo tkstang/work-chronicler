@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads what is new. It reads the changes of someone who reports to you too. It uses the command line's profile and settings.
 - The Mac app shows and changes the list of Slack channels that messages may
   come from, the same one as `slack channels`.
+- The Mac app finds the public Slack channels you wrote in and reads your own
+  messages from the ones you pick, through the Slack connection of your Codex.
 
 ### Changed
 

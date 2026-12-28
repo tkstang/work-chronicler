@@ -13,8 +13,9 @@ import {
 } from 'electron';
 import { z } from 'zod';
 
-import type { AgentName, Agents, Reply } from '../shared/types';
+import type { AgentName, Agents, ReadProgress, Reply } from '../shared/types';
 import { askAgent, findAgents, killAgents } from './agent';
+import { openSlack } from './codex-slack';
 import { ProblemError } from './problem';
 import { Session } from './session';
 import { chooseAgent, chosenAgent } from './settings';
@@ -29,7 +30,7 @@ const TOKEN_PAGES = {
 };
 
 const work = new Session(askAgent);
-const setup = new Setup();
+const setup = new Setup(openSlack);
 
 const Id = z.string().max(2000);
 const Mode = z.enum(['new', 'all']);
@@ -84,6 +85,12 @@ function handle<T>(channel: string, work: (...args: unknown[]) => T): void {
       }
     },
   );
+}
+
+/** How far a read is */
+function tellWindow(now: ReadProgress): void {
+  for (const window of BrowserWindow.getAllWindows())
+    window.webContents.send('progress', now);
 }
 
 /** Save the folder where the person says, never over something else */
@@ -180,17 +187,14 @@ if (!app.requestSingleInstanceLock()) {
   handle('look', (quarter, person) =>
     setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
   );
-  const Source = z.enum(['github']);
+  const Source = z.enum(['github', 'slack']);
   handle('read', (source, quarter, add, person) =>
     setup
       .read(
         Source.parse(source),
         Quarter.parse(quarter),
         z.array(Id).max(1000).parse(add),
-        (now) => {
-          for (const window of BrowserWindow.getAllWindows())
-            window.webContents.send('progress', now);
-        },
+        tellWindow,
         Id.optional().parse(person),
       )
       // Stopped halfway, it has still written something
@@ -208,6 +212,22 @@ if (!app.requestSingleInstanceLock()) {
     await shell.openPath(getWorkspaceRoot());
     return null;
   });
+  handle('find-channels', (quarter, person) =>
+    setup.findChannels(
+      Quarter.parse(quarter),
+      tellWindow,
+      Id.optional().parse(person),
+    ),
+  );
+  handle('add-found-channels', (channels, person) =>
+    setup.addFoundChannels(
+      z
+        .array(z.strictObject({ id: Id, reason: Id }))
+        .max(1000)
+        .parse(channels),
+      Id.optional().parse(person),
+    ),
+  );
   handle('slack', (person) => readSlack(Id.parse(person)));
   handle('add-channel', (person, channel) =>
     addChannel(

@@ -22,6 +22,10 @@ const bridge: Bridge = {
     ipcRenderer.invoke('add-channel', person, channel),
   removeChannel: (person, id) =>
     ipcRenderer.invoke('remove-channel', person, id),
+  findChannels: (quarter, person) =>
+    ipcRenderer.invoke('find-channels', quarter, person),
+  addFoundChannels: (channels, person) =>
+    ipcRenderer.invoke('add-found-channels', channels, person),
   open: (person, period) => ipcRenderer.invoke('open', person, period),
   edit: (edit) => ipcRenderer.invoke('edit', edit),
   undo: () => ipcRenderer.invoke('undo'),

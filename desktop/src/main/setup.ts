@@ -5,13 +5,16 @@ import { getWorkspaceRoot } from '@workspace/resolver';
 
 import type {
   Counts,
+  FoundChannel,
   Place,
   ReadProgress,
   ReadResult,
   ReadSource,
   Start,
 } from '../shared/types';
+import type { OpenSlack } from './codex-slack';
 import { GitHubReader } from './from-github';
+import { SlackReader } from './from-slack';
 import type { Person } from './log';
 import { recentQuarters } from './period';
 import { ProblemError } from './problem';
@@ -53,11 +56,15 @@ export interface SourceReader {
  * app that writes to a log.
  */
 export class Setup {
-  readonly github = new GitHubReader();
-  private readonly readers: Record<ReadSource, SourceReader> = {
-    github: this.github,
-  };
+  private readonly github = new GitHubReader();
+  private readonly slack: SlackReader;
+  private readonly readers: Record<ReadSource, SourceReader>;
   private running: AbortController | null = null;
+
+  constructor(openSlack: OpenSlack) {
+    this.slack = new SlackReader(openSlack);
+    this.readers = { github: this.github, slack: this.slack };
+  }
 
   start(personId?: string): Start {
     const target = findTarget(personId);
@@ -65,6 +72,7 @@ export class Setup {
       name: target?.person.name ?? null,
       report: target?.person.report ?? false,
       github: this.github.start(target),
+      slack: this.slack.start(target),
       ...recentQuarters(new Date()),
       folder: getWorkspaceRoot().replace(homedir(), '~'),
     };
@@ -82,6 +90,26 @@ export class Setup {
     return this.run(this.github, (signal) =>
       this.github.look(findTarget(personId), period, signal),
     );
+  }
+
+  findChannels(
+    period: string,
+    progress: (now: ReadProgress) => void,
+    personId?: string,
+  ): Promise<FoundChannel[]> {
+    return this.run(this.slack, (signal) =>
+      this.slack.look(findTarget(personId), period, signal, (now) =>
+        progress({ ...now, source: 'slack' }),
+      ),
+    );
+  }
+
+  addFoundChannels(
+    channels: { id: string; reason: string }[],
+    personId?: string,
+  ): Start {
+    this.slack.add(findTarget(personId), channels);
+    return this.start(personId);
   }
 
   /** Read a quarter into the person's log */

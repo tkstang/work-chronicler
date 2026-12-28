@@ -27,6 +27,7 @@ export function GitHubCard({
   const [notes, setNotes] = useState<string[]>([]);
   const [ticked, setTicked] = useState<string[]>([]);
   const [replacing, setReplacing] = useState(false);
+  const [looking, setLooking] = useState(false);
   const first = places.length === 0;
   const fresh = found?.filter((place) => !place.known) ?? [];
   const add = ticked.filter((id) => fresh.some((place) => place.id === id));
@@ -35,10 +36,12 @@ export function GitHubCard({
 
   const look = useCallback(async () => {
     setWork('looking');
+    setLooking(true);
     setProblem(null);
     setFound(null);
     const reply = await window.chronicler.look(quarter, personId);
     setWork('idle');
+    setLooking(false);
     if (!reply.ok) {
       if (reply.problem.kind !== 'cancelled') setProblem(reply.problem);
       return;
@@ -97,7 +100,7 @@ export function GitHubCard({
               aren’t read for somebody else’s log.
             </p>
           )}
-          {work === 'looking' && (
+          {looking && (
             <p role="status" {...stylex.props(styles.dim)}>
               Looking for where you worked…
             </p>

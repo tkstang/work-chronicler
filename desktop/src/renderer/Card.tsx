@@ -1,7 +1,7 @@
 import * as stylex from '@stylexjs/stylex';
 import type { ReactNode } from 'react';
 
-import type { Problem, Start } from '../shared/types';
+import type { Problem, ReadProgress, Start } from '../shared/types';
 import { color } from './tokens.stylex';
 
 export const styles = stylex.create({
@@ -37,6 +37,8 @@ export interface CardProps {
   work: Work;
   setWork: (work: Work) => void;
   problem: Problem | null;
+  /** How far the source is, while it looks or reads */
+  progress: ReadProgress | undefined;
   setProblem: (problem: Problem | null) => void;
   /** Something was connected, so what the main process knows has changed */
   setStart: (start: Start) => void;

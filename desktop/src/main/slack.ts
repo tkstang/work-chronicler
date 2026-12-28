@@ -190,6 +190,33 @@ export function addChannel(personId: string, channel: NewChannel): Slack {
   return readSlack(personId);
 }
 
+/**
+ * Add channels that the app found in the person's own messages, all of them
+ * or none
+ */
+export function addFoundChannels(
+  personId: string,
+  { workspace, user }: { workspace: string; user: string },
+  channels: { id: string; name: string; reason: string }[],
+): void {
+  const found = find(personId);
+  const checked = channels.map((channel) => {
+    const one = SlackChannelSchema.safeParse({
+      ...channel,
+      reason: channel.reason.replace(/\s+/g, ' '),
+    });
+    return one.success
+      ? one.data
+      : refuse(
+          `#${channel.name} can’t be added`,
+          one.error.issues.map((issue) => issue.message).join('. '),
+        );
+  });
+  if (!settingsOf(found)) change(found, { kind: 'configure', workspace, user });
+  for (const channel of checked)
+    change(found, { kind: 'add-channel', channel });
+}
+
 /** Records that came from it stay in the log */
 export function removeChannel(personId: string, id: string): Slack {
   change(find(personId), { kind: 'remove-channel', id });

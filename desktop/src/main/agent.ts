@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -31,8 +31,25 @@ export function killAgents(): void {
   }
 }
 
+/**
+ * Have a program that was started in its own group end with the app.
+ *
+ * @returns Ends it now, with whatever it started
+ */
+export function trackGroup({ pid }: ChildProcess): () => void {
+  if (pid) groups.add(pid);
+  return () => {
+    if (!pid || !groups.delete(pid)) return;
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // Already gone
+    }
+  };
+}
+
 /** Fixed places, not the search path, which a program could have changed */
-function findProgram(name: AgentName): string | null {
+export function findProgram(name: AgentName): string | null {
   const home = homedir();
   for (const dir of [
     join(home, '.local/bin'),
@@ -51,7 +68,7 @@ function findProgram(name: AgentName): string | null {
   return null;
 }
 
-function environment(): NodeJS.ProcessEnv {
+export function environment(): NodeJS.ProcessEnv {
   const { username } = userInfo();
   return {
     HOME: homedir(),
@@ -64,7 +81,7 @@ function environment(): NodeJS.ProcessEnv {
   };
 }
 
-const CODEX_OFF = [
+export const CODEX_OFF = [
   'shell_tool',
   'unified_exec',
   'shell_snapshot',

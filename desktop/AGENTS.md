@@ -29,6 +29,10 @@ door between it and the window, and `src/renderer` shows what it is told.
 - **The agent gets no tools.** It runs in an empty folder on its existing
   sign-in, and the text goes in over standard input. The app never handles its
   sign-in.
+- **`codex-slack.ts` is the only way to Slack.** The connection it uses could also
+  post and delete, so it offers two questions and no general call. What comes back
+  is checked again in `slack-messages.ts` and by `src/core/import/`: the person's
+  own words, from public channels on their list.
 - **The GitHub token stays in the main process.** It goes from the window to
   `Setup.connect` once and into the profile's `.env`, and never back, into an
   agent's environment, a log line or an error.

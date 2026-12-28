@@ -59,6 +59,8 @@ export function findGaps(
   period: ReturnType<typeof describeQuarter>,
   unreadable: number,
   report: boolean,
+  /** Sources that say themselves when they were read */
+  readHere: string[] = [],
 ): string[] {
   const gaps: string[] = [];
   const visible = records.filter((r) => !r.hidden);
@@ -75,7 +77,7 @@ export function findGaps(
     const read = log
       .filter((r) => r.source === source && r.capturedAt !== null)
       .reduce((last, r) => (r.capturedAt! > last ? r.capturedAt! : last), '');
-    if (read && read.slice(0, 10) <= period.end)
+    if (read && read.slice(0, 10) <= period.end && !readHere.includes(source))
       gaps.push(`${name}: last read on ${longDay(read)}`);
   }
   if (
