@@ -99,13 +99,18 @@ export const notWritten = (error: unknown): ProblemError =>
 
 /** `import` and `filter` wait for this, and this for them */
 export function holdLog(workLog: string): () => void {
-  ensureDirectory(workLog);
-  const lock = acquireWorkLogLock({
-    fs: lockFs(nodeSubsetFs),
-    env: createProcessEnv(),
-    dir: workLog,
-    command: 'Mac app',
-  });
+  let lock: ReturnType<typeof acquireWorkLogLock>;
+  try {
+    ensureDirectory(workLog);
+    lock = acquireWorkLogLock({
+      fs: lockFs(nodeSubsetFs),
+      env: createProcessEnv(),
+      dir: workLog,
+      command: 'Mac app',
+    });
+  } catch (error) {
+    throw notWritten(error);
+  }
   if (!lock.held)
     throw new ProblemError(
       'The log is being changed',

@@ -93,6 +93,10 @@ change it there. To add a second site,
 choose **Use another Jira token** and type its address. A second account needs its token in
 the [settings file](configuration.md).
 
+If your Jira gets a new address, change the address in the settings file and keep its name
+there. The app then still knows your tickets. Connecting the new address in the app adds a
+second Jira, and its tickets come in as new ones, also those you left out.
+
 For someone who reports to you, the app reads the tickets assigned to them, from the Jira and
 the projects in your manager profile, with your token.
 

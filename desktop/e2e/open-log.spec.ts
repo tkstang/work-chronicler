@@ -816,6 +816,9 @@ for (const scheme of ['light', 'dark'] as const) {
         .getByLabel('Address of your Jira')
         .fill('https://dev-acorn.atlassian.net/browse');
       await expect(shared).toBeVisible();
+      await expect(
+        page.getByText('adds a second Jira next to acorn.atlassian.net'),
+      ).toBeVisible();
       await page.getByLabel('Jira token').scrollIntoViewIfNeeded();
       await shot('8-replace');
       await button('Done').click();

@@ -628,6 +628,61 @@ describe('a ticket that is in the log', () => {
     ]);
   });
 
+  it('stays left out when the quarter it was created in is read again', async () => {
+    ready();
+    // As `fetch` leaves them: still open in Q1, and resolved under a new key
+    const made = '2026-02-01T12:00:00Z';
+    const at = (key: string, resolved: string | null) => {
+      addTicket(ws.mine, key, 'Redwood');
+      const file = join(ws.mine, 'jira/acorn/SHOP', `${key}.md`);
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf-8')
+          .replace(/"createdAt": "[^"]*"/, `"createdAt": "${made}"`)
+          .replace(
+            /"resolvedAt": [^,\n]*/,
+            `"resolvedAt": ${JSON.stringify(resolved)}`,
+          ),
+      );
+    };
+    at('SHOP-1', null);
+    at('SHOP-999', '2026-07-20T12:00:00Z');
+    jira.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-999',
+        before: ['SHOP-1'],
+        summary: 'Redwood',
+        created: made,
+        resolved: '2026-07-20T12:00:00Z',
+      },
+    ];
+    const one = session();
+    const { records } = await one.open(undefined, Q3);
+    one.edit({ type: 'leave-out', keys: records.map((r) => r.key), out: true });
+    await read([], undefined, '2026-Q1');
+    expect((await open()).records.map((r) => [r.title, r.out])).toEqual([
+      ['SHOP-999 Redwood', true],
+    ]);
+  });
+
+  it('is only asked about at its own site, whatever the others are called', async () => {
+    ready();
+    jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Acorn’s' }];
+    await read();
+    const birch = new FakeJira();
+    birch.tickets = [{ id: 1, key: 'NEST-1', summary: 'Birch’s' }];
+    sites['https://birch.atlassian.net'] = birch;
+    configure(`jira:
+  instances:
+    - { name: original, url: https://acorn.atlassian.net, email: ${JIRA_EMAIL}, projects: [SHOP] }
+    - { name: acorn, url: https://birch.atlassian.net, email: ${JIRA_EMAIL}, projects: [NEST] }
+`);
+    expect(await read()).toMatchObject({ missed: 0, problems: [] });
+    expect(birch.asked.join()).not.toContain('SHOP-1');
+    expect(await titles()).toEqual(['NEST-1 Birch’s', 'SHOP-1 Acorn’s']);
+  });
+
   it.each([
     ['another site of the same name', 'acorn', 'https://birch.atlassian.net'],
     [
@@ -871,6 +926,11 @@ describe('when something goes wrong', () => {
       problem: { title: 'Your log couldn’t be written to' },
     });
     chmodSync(dir, 0o700);
+    chmodSync(ws.mine, 0o500);
+    await expect(read()).rejects.toMatchObject({
+      problem: { title: 'Your log couldn’t be written to' },
+    });
+    chmodSync(ws.mine, 0o700);
     const lock = join(ws.mine, '.import-lock');
     mkdirSync(lock);
     writeFileSync(

@@ -27,6 +27,7 @@ import {
   isIn,
   recognize,
   search,
+  whichOf,
 } from './jira';
 import { describeQuarter } from './period';
 import { ProblemError } from './problem';
@@ -340,14 +341,16 @@ export class JiraReader implements SourceReader {
         counts: {},
         places: [],
       };
+      const hosts = new Set(sitesOf(target).map(({ host }) => host));
       for (const site of open) {
         const stored = await recognize(
           site.ask,
-          logged.filter(
-            ({ frontmatter: { org, url } }) =>
-              org === site.name || hostOf(url) === site.host,
-          ),
-          quarter,
+          // By its name when its address has changed. One from another site in
+          // the settings is not this site's to hear about.
+          logged.filter(({ frontmatter: { org, url } }) => {
+            const host = hostOf(url);
+            return hosts.has(host) ? host === site.host : org === site.name;
+          }),
           site.host,
         );
         const seen = new Set<string>();
@@ -362,7 +365,7 @@ export class JiraReader implements SourceReader {
             );
           });
           for (const issue of items) {
-            const have = stored.get(issue.id);
+            const have = whichOf(stored.get(issue.id), issue, quarter);
             const path =
               have?.filePath ??
               getTicketFilePath(person.workLog, site.name, project, issue.key);
@@ -409,9 +412,11 @@ export class JiraReader implements SourceReader {
         // by its day and project any more
         const left = [...stored]
           .filter(
-            ([id, { frontmatter: ticket }]) =>
+            ([id, files]) =>
               !seen.has(id) &&
-              isIn(quarter, ticket.resolvedAt, ticket.createdAt),
+              files.some(({ frontmatter: ticket }) =>
+                isIn(quarter, ticket.resolvedAt, ticket.createdAt),
+              ),
           )
           .map(([id]) => id);
         for (const ids of inParts(left)) {

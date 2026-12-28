@@ -184,24 +184,20 @@ export const inParts = <T>(all: T[]): T[][] =>
  * another key when it's moved to another project, and under that one, work the
  * person left out would come back as new. Jira still answers to the old key.
  *
- * `fetch` doesn't ask, so the log can have one ticket under two keys. The one
- * in this quarter is it then, with what was decided about it here.
+ * `fetch` doesn't ask, so the log can have one ticket under two keys, and
+ * {@link whichOf} tells which one to update.
  */
 export async function recognize(
   ask: Ask,
   stored: JiraTicketFile[],
-  quarter: { id: string },
   who: string,
-): Promise<Map<string, JiraTicketFile>> {
-  const byId = new Map<string, JiraTicketFile>();
-  const here = ({ frontmatter: ticket }: JiraTicketFile) =>
-    isIn(quarter, ticket.resolvedAt, ticket.createdAt);
+): Promise<Map<string, JiraTicketFile[]>> {
+  const byId = new Map<string, JiraTicketFile[]>();
   const found = ({ id, fields }: JiraIssue, file: JiraTicketFile) => {
     // Another site can have the same key. Not from the same moment, though.
     const made = new Date(file.frontmatter.createdAt).getTime();
     if (new Date(fields.created).getTime() !== made) return;
-    const other = byId.get(id);
-    if (!other || (here(file) && !here(other))) byId.set(id, file);
+    byId.set(id, [...(byId.get(id) ?? []), file]);
   };
   const old: [key: string, file: JiraTicketFile][] = [];
   for (const part of inParts(stored)) {
@@ -246,4 +242,22 @@ export async function recognize(
     }
   }
   return byId;
+}
+
+/**
+ * The one of a ticket's files to update: the one in the quarter it belongs to
+ * now, with what was decided about it there, or else the one in the quarter
+ * that is read. Another one would move in beside it.
+ */
+export function whichOf(
+  files: JiraTicketFile[] = [],
+  { fields }: JiraIssue,
+  quarter: { id: string },
+): JiraTicketFile | undefined {
+  const within = (id: string) =>
+    files.find(({ frontmatter: ticket }) =>
+      isIn({ id }, ticket.resolvedAt, ticket.createdAt),
+    );
+  const day = new Date(fields.resolutiondate ?? fields.created);
+  return within(quarterOf(day.toISOString())) ?? within(quarter.id) ?? files[0];
 }

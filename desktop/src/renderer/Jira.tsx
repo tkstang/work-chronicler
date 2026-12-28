@@ -52,6 +52,9 @@ export function JiraForm({
   const address = typed.includes('://') ? typed : `https://${typed}`;
   const here = URL.canParse(address) ? new URL(address).host : '';
   const others = start.jira.shares.filter((host) => host !== here);
+  const known = [...new Set([...start.jira.sites, ...start.jira.shares])];
+  const another =
+    here.includes('.') && known.length > 0 && !known.includes(here);
   // The manager's settings say which Jira a report's tickets are in
   const locked = checking || disabled;
   const fixed = locked || start.report;
@@ -78,6 +81,13 @@ export function JiraForm({
           {...field('site')}
         />
       </label>
+      {another && !fixed && (
+        <p {...stylex.props(styles.small)}>
+          This adds a second Jira next to {list.format(known)}. If yours only
+          has a new address, change it in the settings file instead. Otherwise
+          its tickets come in again as new ones, also those you left out.
+        </p>
+      )}
       <label {...stylex.props(styles.field)}>
         <span>Email you sign in to it with</span>
         <Input wide disabled={fixed} {...field('email')} />
