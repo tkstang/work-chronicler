@@ -7,8 +7,9 @@ description: "A first Mac app that opens your work log, has your own Codex or Cl
 
 An early Mac app for looking at a work log without a terminal. It opens a log
 that the command line has made, sorts a quarter into projects and lets you put
-the result right. It does not fetch work or write drafts yet, and there is no
-download: you build it from source.
+the result right. Then it puts the work you choose in a folder that any agent can
+write a self-review or a report's review from. It does not fetch work or start the
+writing itself yet, and there is no download: you build it from source.
 
 ## Build and open it
 
@@ -50,9 +51,40 @@ have.
 **Sort everything again** leaves alone what you renamed, merged or moved, and
 shows its result before it replaces anything.
 
+## Choose what goes in the folder
+
+The right side shows the folder an agent gets. Everything you leave out stays out of
+it and of every later request.
+
+- **Whole projects:** untick them on the left. Routine upkeep starts unticked.
+- **One record:** open its project and choose **Leave out**.
+- **Everything with a word in it:** search in **Find**, then leave it all out.
+
+**Left out** lists all of it, with a way to put it back. It also shows records in the
+folder that name something you left out by number, link or title. Other wording is not
+caught, so use **Find** for names that matter.
+
+For each record you can say what you did: delivered, reviewed, helped or background.
+Open work and Google Docs start as not confirmed, because the log can't tell. You can
+also describe your part in a project in a sentence, and the agent gets your words.
+
+If a project's name may come from something you left out, the folder calls it by a
+number until you save a name yourself.
+
+## Hand it over
+
+**As sent** shows every file word for word. Long descriptions, messages and documents
+are cut short, more so in a full quarter, so that it all fits in one request.
+
+- **Save folder** writes the files where you choose, for an agent that can open files.
+  Point it at `START-HERE.md`.
+- **Copy as one text** copies everything for an agent that can't.
+
+Both include a list of what the log does not have, so that the draft can say so.
+
 ## What leaves your Mac
 
-Only sorting sends anything, and only when you choose it: one line per record,
+The app itself only sends something when you sort: one line per record,
 with its kind, repository or channel, date and title. For a message, the line has
 the first 120 characters. When projects exist already, a few titles from each go
 along as examples. It goes to the agent's provider: OpenAI for Codex,
@@ -67,7 +99,7 @@ those instructions aside.
 
 ## What it stores
 
-The app never changes the log. Your projects and corrections are in a `desktop/`
+The app never changes the log. Your projects, corrections and what you left out are in a `desktop/`
 folder in the profile, or in the report's folder in a manager profile, with one
 file per quarter. With a saved [filter](link-analyze-filter.md), the app uses the
 filtered records, as other commands do. It counts what the filter leaves out as

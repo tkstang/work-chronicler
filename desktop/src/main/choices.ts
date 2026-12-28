@@ -13,6 +13,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { ROUTINE } from '../shared/types';
 import type { Person } from './log';
 import { ProblemError } from './problem';
 
@@ -30,6 +31,8 @@ const ChoicesSchema = z.strictObject({
       about: z.string(),
       /** Renamed or merged by the person: sorting again leaves it alone */
       kept: z.boolean(),
+      /** The person typed this name, so nothing left out can be behind it */
+      named: z.boolean().default(false),
     }),
   ),
   /** Record key to project ID, `routine`, or null for "no project yet" */
@@ -38,6 +41,19 @@ const ChoicesSchema = z.strictObject({
   moved: z.array(z.string()),
   /** Unticked sources, and places by their lasting identity */
   off: z.array(z.string()),
+  // Files from before there was a folder don't have the rest
+  /** Records left out one by one */
+  out: z.array(z.string()).default([]),
+  /** Rows left out as a whole */
+  rowsOut: z.array(z.string()).default([ROUTINE]),
+  credit: z
+    .record(
+      z.string(),
+      z.enum(['delivered', 'reviewed', 'helped', 'background']).nullable(),
+    )
+    .default({}),
+  /** What the person says they did, by project */
+  said: z.record(z.string(), z.string()).default({}),
 });
 export type Choices = z.infer<typeof ChoicesSchema>;
 
@@ -47,6 +63,10 @@ export const NO_CHOICES: Choices = {
   placed: {},
   moved: [],
   off: [],
+  out: [],
+  rowsOut: [ROUTINE],
+  credit: {},
+  said: {},
 };
 
 const fileFor = (person: Pick<Person, 'choicesDir'>, period: string) =>

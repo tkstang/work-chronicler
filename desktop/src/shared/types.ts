@@ -11,6 +11,12 @@ export type AgentName = 'codex' | 'claude';
 
 /** Where a record sits when it is routine upkeep rather than a project */
 export const ROUTINE = 'routine';
+/** Rows for records that nobody could place, and that aren't sorted yet */
+export const NONE = 'none';
+export const UNSORTED = 'unsorted';
+
+/** What the person did in a record. Null is "not confirmed". */
+export type Credit = 'delivered' | 'reviewed' | 'helped' | 'background';
 
 /**
  * - `in`: may go to the agent
@@ -40,6 +46,11 @@ export interface ViewRecord {
    * has not been sorted yet
    */
   project?: string | null;
+  credit: Credit | null;
+  /** Left out by itself, not with its project, source or place */
+  out: boolean;
+  /** Whether it is in the folder */
+  inFolder: boolean;
 }
 
 export interface ViewProject {
@@ -58,6 +69,18 @@ export interface Snapshot {
   /** Sources (`slack`) and places that are unticked */
   off: string[];
   sorted: boolean;
+  /** Rows that are left out as a whole. Routine upkeep is, to begin with. */
+  rowsOut: string[];
+  /** What the person says they did, by project */
+  said: Record<string, string>;
+  /** What the log doesn't have, as the request says it */
+  gaps: string[];
+  /** Records in the folder that name something that was left out */
+  mentions: { key: string; of: string }[];
+  /** Projects whose name may come from something that was left out */
+  unnamed: string[];
+  /** About how many words the folder has */
+  words: number;
   /** A new suggestion is shown that has not replaced the old one yet */
   proposal: boolean;
   canUndo: boolean;
@@ -83,7 +106,22 @@ export type Edit =
   | { type: 'move-to-new'; key: string }
   | { type: 'rename'; id: string; name: string }
   | { type: 'merge'; from: string; into: string }
-  | { type: 'tick'; place: string; on: boolean };
+  | { type: 'tick'; place: string; on: boolean }
+  | { type: 'leave-out'; keys: string[]; out: boolean }
+  | { type: 'row'; id: string; on: boolean }
+  | { type: 'credit'; key: string; credit: Credit | null }
+  | { type: 'say'; id: string; text: string };
+
+export interface FolderFile {
+  path: string;
+  text: string;
+}
+
+export interface Found {
+  key: string;
+  /** The words around the match */
+  text: string;
+}
 
 export interface AgentInfo {
   name: AgentName;
@@ -119,6 +157,12 @@ export interface Bridge {
   cancel(): Promise<Reply<null>>;
   settle(use: boolean): Promise<Reply<Snapshot>>;
   agents(choose?: AgentName): Promise<Reply<Agents>>;
+  /** The folder as it would be handed over, file by file */
+  folder(): Promise<Reply<FolderFile[]>>;
+  find(words: string): Promise<Reply<Found[]>>;
+  /** Where it was saved, or null when the person changed their mind */
+  saveFolder(revision: number): Promise<Reply<string | null>>;
+  copyFolder(revision: number): Promise<Reply<null>>;
   openLink(key: string): Promise<Reply<null>>;
 }
 

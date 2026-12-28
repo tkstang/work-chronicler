@@ -1,13 +1,19 @@
 import * as stylex from '@stylexjs/stylex';
 
-import { ROUTINE, type Snapshot, type ViewRecord } from '../shared/types';
+import {
+  type Edit,
+  NONE,
+  ROUTINE,
+  type Snapshot,
+  UNSORTED,
+  type ViewRecord,
+} from '../shared/types';
 import { color } from './tokens.stylex';
+import { Check } from './ui';
 import { Weeks } from './Weeks';
-import { perWeek, summarize } from './words';
+import { count, perWeek, summarize } from './words';
 
-/** The rows that are not projects */
-export const NONE = 'none';
-export const UNSORTED = 'unsorted';
+/** Rows that can never be in the folder */
 export const OUT = 'out';
 export const HIDDEN = 'hidden';
 
@@ -63,6 +69,11 @@ const styles = stylex.create({
     paddingBlock: '4px',
   },
   group: { marginBottom: '14px' },
+  line: {
+    alignItems: 'center',
+    display: 'grid',
+    gridTemplateColumns: '23px minmax(0, 1fr)',
+  },
   row: {
     alignItems: 'center',
     backgroundColor: {
@@ -89,16 +100,32 @@ const styles = stylex.create({
   count: { color: color.mid, fontSize: '12px' },
 });
 
+/** "131 changes, 3 left out" */
+function describe(row: Row, rowsOut: string[]): string {
+  const all = summarize(row.records) || 'Empty';
+  if (rowsOut.includes(row.id)) return `${all}. Left out`;
+  const out = row.records.filter((r) => !r.inFolder).length;
+  return out > 0 && row.id !== HIDDEN && row.id !== OUT
+    ? `${all}, ${count(out, 'left out', 'left out')}`
+    : all;
+}
+
 export function Projects({
   rows,
   start,
   chosen,
   choose,
+  rowsOut,
+  edit,
+  disabled,
 }: {
   rows: Row[];
   start: string;
   chosen: string | null;
   choose: (id: string) => void;
+  rowsOut: string[];
+  edit: (edit: Edit) => void;
+  disabled: boolean;
 }) {
   const withWeeks = rows.map((row) => ({
     ...row,
@@ -106,9 +133,11 @@ export function Projects({
   }));
   const max = Math.max(1, ...withWeeks.flatMap((r) => r.weeks));
   const isDelivered = (row: Row) => {
-    const done = row.records.filter((r) => r.done).length;
-    const reviews = row.records.filter((r) => r.kind === 'review').length;
-    return done > 0 && done >= reviews;
+    const delivered = row.records.filter(
+      (r) => r.credit === 'delivered',
+    ).length;
+    const reviewed = row.records.filter((r) => r.credit === 'reviewed').length;
+    return delivered > 0 && delivered >= reviewed;
   };
   const size = (a: Row, b: Row) => b.records.length - a.records.length;
   const groups = [
@@ -128,7 +157,19 @@ export function Projects({
       <h2 {...stylex.props(styles.head)}>{group.title}</h2>
       <ul>
         {group.rows.map((row) => (
-          <li key={row.id}>
+          <li key={row.id} {...stylex.props(styles.line)}>
+            {row.isProject || row.id === NONE || row.id === ROUTINE ? (
+              <Check
+                aria-label={`${row.name} in the folder`}
+                checked={!rowsOut.includes(row.id)}
+                disabled={disabled}
+                onChange={(e) =>
+                  edit({ type: 'row', id: row.id, on: e.target.checked })
+                }
+              />
+            ) : (
+              <span />
+            )}
             <button
               type="button"
               aria-pressed={row.id === chosen}
@@ -136,14 +177,21 @@ export function Projects({
               {...stylex.props(styles.row, row.id === chosen && styles.chosen)}
             >
               <span
-                {...stylex.props(styles.name, !row.isProject && styles.quiet)}
+                {...stylex.props(
+                  styles.name,
+                  (!row.isProject || rowsOut.includes(row.id)) && styles.quiet,
+                )}
               >
                 {row.name}
               </span>
               <span {...stylex.props(styles.count)}>
-                {summarize(row.records) || 'Empty'}
+                {describe(row, rowsOut)}
               </span>
-              <Weeks weeks={row.weeks} max={max} quiet={!row.isProject} />
+              <Weeks
+                weeks={row.weeks}
+                max={max}
+                quiet={!row.isProject || rowsOut.includes(row.id)}
+              />
             </button>
           </li>
         ))}

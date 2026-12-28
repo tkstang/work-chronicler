@@ -70,6 +70,7 @@ export function SortPane({
   sort,
   cancel,
   busy,
+  goOn,
 }: {
   revision: number;
   sorted: boolean;
@@ -80,6 +81,7 @@ export function SortPane({
   sort: (previewId: string, agent: AgentName) => void;
   cancel: () => void;
   busy: boolean;
+  goOn: () => void;
 }) {
   const [mode, setMode] = useState<SortMode>('new');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -136,8 +138,9 @@ export function SortPane({
               </Link>
             ) : (
               <>
-                Projects you renamed or merged, and records you moved, stay as
-                they are. You see the result before it replaces anything.{' '}
+                Projects you renamed or merged, records you moved, and
+                everything you left out stay as they are. You see the result
+                before it replaces anything.{' '}
                 <Link disabled={running} onClick={() => setMode('new')}>
                   Only sort what’s new
                 </Link>
@@ -172,6 +175,11 @@ export function SortPane({
             </p>
             <div {...stylex.props(styles.actions)}>
               <Button onClick={() => lookAgain()}>Look again</Button>
+              {!sorted && (
+                <Button disabled={busy} onClick={goOn}>
+                  Leave it unsorted
+                </Button>
+              )}
             </div>
           </>
         ) : (
@@ -198,6 +206,11 @@ export function SortPane({
                     onClick={() => preview && sort(preview.id, agent.name)}
                   >
                     Sort into projects
+                  </Button>
+                )}
+                {!running && !sorted && (
+                  <Button disabled={busy} onClick={goOn}>
+                    Leave it unsorted
                   </Button>
                 )}
                 {!running && agents && agents.found.length > 1 && (

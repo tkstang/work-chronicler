@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already signed in on the Mac sort a quarter into projects, and lets you
   rename, merge and move. It shows every line before it is sent and never
   changes the log.
+- The Mac app puts a quarter in a folder for any agent: pick the projects and
+  records that go in, say what you did, find and leave out words, and see the
+  gaps. Save it, or copy it as one text.
 
 ### Changed
 

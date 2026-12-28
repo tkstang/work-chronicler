@@ -9,6 +9,7 @@ import type {
   Reply,
   Snapshot,
 } from '../shared/types';
+import { FolderNav, FolderPane, type FolderView } from './FolderPane';
 import { Places } from './Places';
 import { ProjectPane } from './ProjectPane';
 import { Projects, toRows } from './Projects';
@@ -81,6 +82,18 @@ const styles = stylex.create({
     padding: '5px 10px',
   },
   tabOn: { backgroundColor: color.wash, color: color.accent, fontWeight: 600 },
+  foot: {
+    backgroundColor: color.bar,
+    borderTopColor: color.lineStrong,
+    borderTopStyle: 'solid',
+    borderTopWidth: '1px',
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
+    gap: '8px',
+    overflowWrap: 'anywhere',
+    padding: '12px 20px 14px',
+  },
   message: {
     alignItems: 'flex-start',
     display: 'flex',
@@ -99,13 +112,20 @@ export function App() {
   const [note, setNote] = useState<string | null>(null);
   const [agents, setAgents] = useState<Agents | null>(null);
   const [tab, setTab] = useState<'projects' | 'sorting'>('projects');
+  /** The project on the right, or a view of the whole folder */
   const [chosen, setChosen] = useState<string | null>(null);
+  const [view, setView] = useState<FolderView>('folder');
+  /** Went on without sorting */
+  const [asItIs, setAsItIs] = useState(false);
+  /** What became of the last Save or Copy */
+  const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [running, setRunning] = useState(false);
 
   /** Show what came back: the new state, or why there is none */
   const take = useCallback((reply: Reply<Snapshot>) => {
     setNote(null);
+    setDone(null);
     setProblem(reply.ok ? null : reply.problem);
     if (reply.ok) setSnapshot(reply.value);
   }, []);
@@ -190,18 +210,24 @@ export function App() {
 
   const { period } = snapshot;
   const rows = toRows(snapshot);
-  const sorting = !snapshot.sorted || (tab === 'sorting' && !snapshot.proposal);
-  const row =
-    rows.find((r) => r.id === chosen) ??
-    [...rows].sort(
-      (a, b) =>
-        Number(b.isProject) - Number(a.isProject) ||
-        b.records.length - a.records.length,
-    )[0];
+  const sorting =
+    (!snapshot.sorted && !asItIs) || (tab === 'sorting' && !snapshot.proposal);
+  const row = rows.find((r) => r.id === chosen);
   const fresh = snapshot.records.filter(
     (r) => r.status === 'in' && r.project === undefined,
   ).length;
   const locked = busy || snapshot.proposal;
+  const nothing = !snapshot.records.some((r) => r.inFolder);
+  const handOver = async (how: 'save' | 'copy') => {
+    const { revision } = snapshot;
+    const reply =
+      how === 'save'
+        ? await window.chronicler.saveFolder(revision)
+        : await window.chronicler.copyFolder(revision);
+    if (!reply.ok) setProblem(reply.problem);
+    else if (how === 'copy') setDone('Copied. Paste it into any agent.');
+    else if (reply.value) setDone(`Saved in ${reply.value}`);
+  };
 
   return (
     <div {...stylex.props(styles.app)}>
@@ -214,6 +240,8 @@ export function App() {
               disabled={busy}
               onChange={(e) => {
                 setChosen(null);
+                setView('folder');
+                setAsItIs(false);
                 void open(e.target.value);
               }}
             >
@@ -231,6 +259,8 @@ export function App() {
               disabled={busy}
               onChange={(e) => {
                 setChosen(null);
+                setView('folder');
+                setAsItIs(false);
                 void open(snapshot.personId, e.target.value);
               }}
             >
@@ -241,7 +271,7 @@ export function App() {
               ))}
             </Select>
           </label>
-          {snapshot.sorted && !snapshot.proposal && (
+          {(snapshot.sorted || asItIs) && !snapshot.proposal && (
             <nav aria-label="View" {...stylex.props(styles.tabs)}>
               {(['projects', 'sorting'] as const).map((name) => (
                 <button
@@ -358,11 +388,14 @@ export function App() {
               start={period.start}
               chosen={row?.id ?? null}
               choose={setChosen}
+              rowsOut={snapshot.rowsOut}
+              edit={edit}
+              disabled={locked}
             />
           )}
         </div>
         <section
-          aria-label={sorting ? 'What gets sorted' : 'Project'}
+          aria-label={sorting ? 'What gets sorted' : 'The folder'}
           {...stylex.props(styles.right)}
         >
           {sorting ? (
@@ -376,19 +409,65 @@ export function App() {
               sort={sort}
               cancel={() => window.chronicler.cancel()}
               busy={busy}
+              goOn={() => {
+                setAsItIs(true);
+                setTab('projects');
+              }}
             />
           ) : (
-            row && (
-              <ProjectPane
-                // An unfinished rename belongs to one person's quarter
-                key={`${snapshot.personId} ${period.id} ${row.id}`}
-                row={row}
-                rows={rows}
-                edit={edit}
-                openLink={(key) => window.chronicler.openLink(key)}
-                disabled={locked}
+            <>
+              <FolderNav
+                view={row ? null : view}
+                show={(next) => {
+                  setChosen(null);
+                  setView(next);
+                }}
+                snapshot={snapshot}
               />
-            )
+              {row ? (
+                <ProjectPane
+                  // An unfinished rename belongs to one person's quarter
+                  key={`${snapshot.personId} ${period.id} ${row.id} ${snapshot.said[row.id] ?? ''}`}
+                  row={row}
+                  rows={rows}
+                  edit={edit}
+                  openLink={(key) => window.chronicler.openLink(key)}
+                  said={snapshot.said[row.id] ?? ''}
+                  disabled={locked}
+                />
+              ) : (
+                <FolderPane
+                  view={view}
+                  snapshot={snapshot}
+                  rows={rows}
+                  edit={edit}
+                  show={setView}
+                  choose={setChosen}
+                  disabled={locked}
+                />
+              )}
+              <footer {...stylex.props(styles.foot)}>
+                <p {...stylex.props(styles.dim)}>
+                  {done ??
+                    `About ${count(Math.max(100, Math.round(snapshot.words / 100) * 100), 'word')}. It stays on this Mac until you hand it to an agent.`}
+                </p>
+                <div {...stylex.props(styles.controls)}>
+                  <Button
+                    primary
+                    disabled={locked || nothing}
+                    onClick={() => handOver('save')}
+                  >
+                    Save folder
+                  </Button>
+                  <Button
+                    disabled={locked || nothing}
+                    onClick={() => handOver('copy')}
+                  >
+                    Copy as one text
+                  </Button>
+                </div>
+              </footer>
+            </>
           )}
         </section>
       </main>

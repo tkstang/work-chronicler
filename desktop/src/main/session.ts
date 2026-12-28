@@ -2,13 +2,26 @@ import {
   AGENT_LABEL,
   type AgentName,
   type Edit,
+  type FolderFile,
+  type Found,
+  NONE,
   type Preview,
   ROUTINE,
   type Snapshot,
   type SortMode,
   type SortResult,
 } from '../shared/types';
-import { type Choices, loadChoices, NO_CHOICES, saveChoices } from './choices';
+import { type Choices, loadChoices, saveChoices } from './choices';
+import {
+  asOneText,
+  buildFolder,
+  countWords,
+  creditOf,
+  findGaps,
+  findMentions,
+  findRecords,
+  findUnnamed,
+} from './folder';
 import {
   filterOf,
   listPeople,
@@ -23,7 +36,9 @@ import {
   buildRequest,
   dropEmpty,
   isOff,
+  mayGo,
   nextProjectId,
+  rowOf,
   type SortRequest,
 } from './sort';
 
@@ -167,6 +182,15 @@ export class Session {
       if (!found) throw new ProblemError('That project isn’t there any more');
       return found;
     };
+    const known = new Set(records.map((r) => r.key));
+    /** Records that go somewhere else stay out if their project was */
+    const stayOut = (keys: string[]) => {
+      const out = keys.filter((key) => {
+        const row = rowOf(key, choices);
+        return row !== ROUTINE && choices.rowsOut.includes(row);
+      });
+      return [...new Set([...choices.out, ...out])];
+    };
     const move = (
       key: string,
       to: string | null,
@@ -179,6 +203,7 @@ export class Session {
         ...choices,
         placed,
         moved: [...new Set([...choices.moved, key])],
+        out: stayOut([key]),
         projects: dropEmpty(projects, placed),
       };
     };
@@ -191,7 +216,7 @@ export class Session {
           const id = nextProjectId(choices);
           return move(edit.key, id, [
             ...choices.projects,
-            { id, name: 'New project', about: '', kept: true },
+            { id, name: 'New project', about: '', kept: true, named: true },
           ]);
         }
         case 'rename': {
@@ -201,7 +226,7 @@ export class Session {
           return {
             ...choices,
             projects: choices.projects.map((p) =>
-              p.id === edit.id ? { ...p, name, kept: true } : p,
+              p.id === edit.id ? { ...p, name, kept: true, named: true } : p,
             ),
           };
         }
@@ -211,6 +236,11 @@ export class Session {
           if (edit.from === edit.into) return choices;
           return {
             ...choices,
+            out: stayOut(
+              Object.keys(choices.placed).filter(
+                (key) => choices.placed[key] === edit.from,
+              ),
+            ),
             placed: Object.fromEntries(
               Object.entries(choices.placed).map(([key, id]) => [
                 key,
@@ -229,6 +259,38 @@ export class Session {
               ? choices.off.filter((place) => place !== edit.place)
               : [...new Set([...choices.off, edit.place])],
           };
+        case 'leave-out': {
+          const keys = new Set(edit.keys.filter((key) => known.has(key)));
+          return {
+            ...choices,
+            out: edit.out
+              ? [...new Set([...choices.out, ...keys])]
+              : choices.out.filter((key) => !keys.has(key)),
+          };
+        }
+        case 'row':
+          if (edit.id !== NONE && edit.id !== ROUTINE) project(edit.id);
+          return {
+            ...choices,
+            rowsOut: edit.on
+              ? choices.rowsOut.filter((id) => id !== edit.id)
+              : [...new Set([...choices.rowsOut, edit.id])],
+          };
+        case 'credit':
+          if (!known.has(edit.key))
+            throw new ProblemError('That record isn’t in this quarter');
+          return {
+            ...choices,
+            credit: { ...choices.credit, [edit.key]: edit.credit },
+          };
+        case 'say': {
+          project(edit.id);
+          const said = { ...choices.said };
+          const text = edit.text.replace(/\s+/g, ' ').trim().slice(0, 1000);
+          if (text) said[edit.id] = text;
+          else delete said[edit.id];
+          return { ...choices, said };
+        }
       }
     };
     const changed = change();
@@ -273,12 +335,7 @@ export class Session {
         'Have another look at what would be sent, then sort again.',
       );
     }
-    if (filterOf(this.current().person) !== this.current().filter) {
-      throw new ProblemError(
-        'Your saved filter has changed',
-        'Nothing was sent. Read the log again to see what would go now.',
-      );
-    }
+    this.checkFilter();
     if (this.running) throw new ProblemError('It’s already sorting');
     if (prepared.lines.length === 0)
       throw new ProblemError('There’s nothing to sort');
@@ -324,6 +381,49 @@ export class Session {
     return this.snapshot();
   }
 
+  /** The folder as it is now, file by file */
+  folder(): FolderFile[] {
+    const { person, period, records } = this.current();
+    const choices = this.shown();
+    return buildFolder({
+      name: person.name,
+      report: person.report,
+      period: describeQuarter(period),
+      records,
+      choices,
+      gaps: this.gaps(choices),
+    });
+  }
+
+  /**
+   * The folder to hand over: the one the window showed.
+   *
+   * @throws {ProblemError} When something has changed since
+   */
+  handOver(revision: number): {
+    name: string;
+    files: FolderFile[];
+    text: string;
+  } {
+    if (revision !== this.revision || this.proposal)
+      throw new ProblemError(
+        'The folder has changed',
+        'Have another look at it, then try again.',
+      );
+    this.checkFilter();
+    const { person, period } = this.current();
+    const files = this.folder();
+    return {
+      name: `${person.name.replace(/[^\p{L}\p{N} -]+/gu, ' ').trim()} ${describeQuarter(period).label}`,
+      files,
+      text: asOneText(files),
+    };
+  }
+
+  find(words: string): Found[] {
+    return findRecords(this.current().records, words);
+  }
+
   /** The address of a record in this quarter */
   link(key: string): string | null {
     return this.current().records.find((r) => r.key === key)?.url ?? null;
@@ -332,6 +432,26 @@ export class Session {
   private current(): Opened {
     if (!this.opened) throw new ProblemError('No log is open');
     return this.opened;
+  }
+
+  /** The choices the window shows: a suggestion, while there is one */
+  private shown(): Choices {
+    return this.proposal ?? this.current().choices;
+  }
+
+  private checkFilter(): void {
+    const { person, filter } = this.current();
+    if (filterOf(person) !== filter) {
+      throw new ProblemError(
+        'Your saved filter has changed',
+        'Nothing was handed over. Read the log again to see what would go now.',
+      );
+    }
+  }
+
+  private gaps(choices: Choices): string[] {
+    const { log, records, period, unreadable } = this.current();
+    return findGaps(log, records, choices, describeQuarter(period), unreadable);
   }
 
   private replace(choices: Choices): void {
@@ -347,19 +467,34 @@ export class Session {
   }
 
   private snapshot(): Snapshot {
-    const { person, period, periods, records, unreadable, choices } =
-      this.current();
-    const shown = this.proposal ?? choices ?? NO_CHOICES;
+    const { person, period, periods, records, unreadable } = this.current();
+    const shown = this.shown();
+    const goes = mayGo(shown);
+    const out = new Set(shown.out);
     return {
       people: this.people.map(({ id, name, note }) => ({ id, name, note })),
       personId: person.id,
       periods,
       period: describeQuarter(period),
-      records: records.map(({ url, hidden, ...record }) => ({
-        ...record,
-        hasLink: url !== null,
-        status: hidden ? 'hidden' : isOff(record, shown.off) ? 'off' : 'in',
+      records: records.map((record) => ({
+        key: record.key,
+        kind: record.kind,
+        source: record.source,
+        place: record.place,
+        where: record.where,
+        date: record.date,
+        title: record.title,
+        done: record.done,
+        hasLink: record.url !== null,
+        status: record.hidden
+          ? 'hidden'
+          : isOff(record, shown.off)
+            ? 'off'
+            : 'in',
         project: shown.placed[record.key],
+        credit: creditOf(record, shown),
+        out: out.has(record.key),
+        inFolder: goes(record),
       })),
       projects: shown.projects.map(({ id, name, about }) => ({
         id,
@@ -367,6 +502,12 @@ export class Session {
         about,
       })),
       off: shown.off,
+      rowsOut: shown.rowsOut,
+      said: shown.said,
+      gaps: this.gaps(shown),
+      mentions: findMentions(records, shown),
+      unnamed: findUnnamed(records, shown),
+      words: countWords(this.folder()),
       sorted: this.isSorted(shown),
       proposal: this.proposal !== null,
       canUndo: this.before !== null && this.proposal === null,

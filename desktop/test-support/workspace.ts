@@ -18,7 +18,12 @@ export function addChange(
   workLog: string,
   number: number,
   title: string,
-  { repo = 'shop', date = '2026-07-15T12:00:00Z' } = {},
+  {
+    repo = 'shop',
+    date = '2026-07-15T12:00:00Z',
+    body = '',
+    merged = true,
+  } = {},
 ): void {
   file(
     join(
@@ -33,15 +38,16 @@ export function addChange(
       repository: repo,
       org: 'acorn',
       author: 'mara',
-      state: 'merged',
+      state: merged ? 'merged' : 'open',
       createdAt: date,
-      mergedAt: date,
-      closedAt: date,
+      mergedAt: merged ? date : null,
+      closedAt: merged ? date : null,
       url: `https://github.com/acorn/${repo}/pull/${number}`,
       additions: 10,
       deletions: 2,
       changedFiles: 1,
     },
+    body,
   );
 }
 
@@ -104,6 +110,40 @@ export function addMessage(
       attribution: { status: 'verified', authorId: 'U0MARA' },
       message: {
         container: { id: channelId, name: channel },
+      },
+    },
+    text,
+  );
+}
+
+export function addDocument(
+  workLog: string,
+  title: string,
+  text: string,
+  { read = '2026-10-01T00:00:00Z' } = {},
+): void {
+  const sourceId = `doc-${title.length}`;
+  const hash = createHash('sha256')
+    .update(JSON.stringify(['document', 'google-docs', 'mara', sourceId]))
+    .digest('hex')
+    .slice(0, 32);
+  file(
+    join(workLog, 'documents/google-docs', `${hash}.md`),
+    {
+      schemaVersion: 1,
+      type: 'document',
+      source: 'google-docs',
+      sourceAccount: 'mara',
+      sourceId,
+      occurredAt: '2026-08-20T09:00:00Z',
+      capturedAt: read,
+      subject: { kind: 'ic' },
+      attribution: { status: 'unverified' },
+      document: {
+        title,
+        mimeType: 'application/vnd.google-apps.document',
+        createdAt: '2026-08-01T09:00:00Z',
+        truncated: false,
       },
     },
     text,

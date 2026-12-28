@@ -11,6 +11,10 @@ const bridge: Bridge = {
   cancel: () => ipcRenderer.invoke('cancel'),
   settle: (use) => ipcRenderer.invoke('settle', use),
   agents: (choose) => ipcRenderer.invoke('agents', choose),
+  folder: () => ipcRenderer.invoke('folder'),
+  find: (words) => ipcRenderer.invoke('find', words),
+  saveFolder: (revision) => ipcRenderer.invoke('save-folder', revision),
+  copyFolder: (revision) => ipcRenderer.invoke('copy-folder', revision),
   openLink: (key) => ipcRenderer.invoke('open-link', key),
 };
 

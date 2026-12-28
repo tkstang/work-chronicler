@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ROUTINE, type SortMode } from '../shared/types';
+import { NONE, ROUTINE, type SortMode, UNSORTED } from '../shared/types';
 import type { Choices } from './choices';
 import type { LogRecord } from './log';
 import { ProblemError } from './problem';
@@ -27,13 +27,33 @@ export const isOff = (
   off: string[],
 ): boolean => off.includes(record.source) || off.includes(record.place);
 
+/** The row a record is in */
+export function rowOf(key: string, choices: Choices): string {
+  const place = choices.placed[key];
+  return place === undefined ? UNSORTED : (place ?? NONE);
+}
+
+/**
+ * The one rule for what may be in a request or the folder: nothing that is
+ * hidden, unticked, or left out by itself or with its project
+ */
+export function mayGo(choices: Choices): (record: LogRecord) => boolean {
+  const out = new Set(choices.out);
+  const rowsOut = new Set(choices.rowsOut);
+  return (record) =>
+    !record.hidden &&
+    !isOff(record, choices.off) &&
+    !out.has(record.key) &&
+    !rowsOut.has(rowOf(record.key, choices));
+}
+
 /** Projects that sorting everything again leaves as they are */
 const keptIds = (choices: Choices) =>
   new Set(choices.projects.filter((p) => p.kept).map((p) => p.id));
 
 /**
  * Build a request from nothing but what is still in: a record that is
- * unticked or hidden is in no line and in no example. A project is described
+ * unticked, left out or hidden is in no line and in no example. A project is described
  * by examples only, because its name can come from a title that has been
  * unticked since.
  */
@@ -43,7 +63,7 @@ export function buildRequest(
   mode: SortMode,
   months: string,
 ): SortRequest {
-  const sendable = records.filter((r) => !r.hidden && !isOff(r, choices.off));
+  const sendable = records.filter(mayGo(choices));
   const moved = new Set(choices.moved);
   const kept = keptIds(choices);
   const movedInto = new Set(choices.moved.map((key) => choices.placed[key]));
@@ -135,6 +155,9 @@ export function nextProjectId(choices: Choices): string {
   const used = [
     ...choices.projects.map((p) => p.id),
     ...Object.values(choices.placed),
+    // What was said about a project that is gone isn't about the next one
+    ...choices.rowsOut,
+    ...Object.keys(choices.said),
   ].map((id) => Number(/^p(\d+)$/.exec(id ?? '')?.[1] ?? 0));
   return `p${Math.max(0, ...used) + 1}`;
 }
@@ -195,7 +218,13 @@ export function applyAnswer(
     if (id === undefined) {
       id = `p${next++}`;
       byName.set(name.toLowerCase(), id);
-      projects.push({ id, name, about: tidy(about, 300), kept: false });
+      projects.push({
+        id,
+        name,
+        about: tidy(about, 300),
+        kept: false,
+        named: false,
+      });
     }
     put(records, id);
   }
