@@ -123,7 +123,7 @@ export function GetWork({
   period?: string;
   done: (period: string, result: ReadResult) => void;
   /** Without it there is no log to go back to */
-  back?: () => void;
+  back?: (changed: boolean) => void;
 }) {
   const [start, setStart] = useState<Start | null>(null);
   const [quarter, setQuarter] = useState('');
@@ -131,7 +131,12 @@ export function GetWork({
   const [notes, setNotes] = useState<string[]>([]);
   const [ticked, setTicked] = useState<string[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [state, setState] = useState<'idle' | 'looking' | 'reading'>('idle');
+  const [state, setState] = useState<
+    'idle' | 'checking' | 'looking' | 'reading'
+  >('idle');
+  const [replacing, setReplacing] = useState(false);
+  /** Something may have come in, also from a read that was stopped */
+  const [changed, setChanged] = useState(false);
   const [progress, setProgress] = useState<ReadProgress | null>(null);
 
   useEffect(() => window.chronicler.onProgress(setProgress), []);
@@ -149,6 +154,7 @@ export function GetWork({
       setState('looking');
       setProblem(null);
       setFound(null);
+      setProgress(null);
       const reply = await window.chronicler.look(when, personId);
       setState('idle');
       if (!reply.ok) {
@@ -173,6 +179,7 @@ export function GetWork({
 
   const read = async () => {
     setState('reading');
+    setChanged(true);
     setProblem(null);
     setProgress(null);
     const reply = await window.chronicler.read(quarter, add, personId);
@@ -183,9 +190,14 @@ export function GetWork({
       reply.ok
         ? {
             kind: 'failed',
-            title: `Nothing was found for ${when}`,
+            title:
+              reply.value.missed > 0
+                ? `${count(reply.value.missed, 'change or review', 'changes and reviews')} couldn’t be read`
+                : `Nothing was found for ${when}`,
             detail: [
-              'If that’s wrong, the token may not cover the place your work is in.',
+              reply.value.missed > 0
+                ? 'GitHub lists them but doesn’t give them to this token.'
+                : 'If that’s wrong, the token may not cover the place your work is in.',
               ...reply.value.problems,
             ].join(' '),
           }
@@ -221,6 +233,7 @@ export function GetWork({
                   onChange={(e) => {
                     setQuarter(e.target.value);
                     setFound(null);
+                    setProgress(null);
                     setProblem(null);
                     if (start.connected && first)
                       void look(e.target.value, true);
@@ -235,10 +248,13 @@ export function GetWork({
               </label>
               <section aria-label="GitHub" {...stylex.props(styles.card)}>
                 <h2 {...stylex.props(styles.source)}>GitHub</h2>
-                {!start.connected || problem?.kind === 'token' ? (
+                {!start.connected || replacing || problem?.kind === 'token' ? (
                   <TokenForm
                     personId={personId}
+                    checking={state === 'checking'}
+                    setChecking={(on) => setState(on ? 'checking' : 'idle')}
                     connected={(now) => {
+                      setReplacing(false);
                       setStart(now);
                       setProblem(null);
                       if (now.places.length === 0) void look(quarter, true);
@@ -304,12 +320,17 @@ export function GetWork({
                         ))}
                       </div>
                     )}
-                    {!busy && (!found || fresh.length === 0) && (
-                      <div>
-                        <Link onClick={() => look(quarter, first)}>
-                          {first
-                            ? 'Look again'
-                            : 'Look for work in other places'}
+                    {!busy && (
+                      <div {...stylex.props(styles.row)}>
+                        {(!found || fresh.length === 0) && (
+                          <Link onClick={() => look(quarter, first)}>
+                            {first
+                              ? 'Look again'
+                              : 'Look for work in other places'}
+                          </Link>
+                        )}
+                        <Link onClick={() => setReplacing(true)}>
+                          Use another token
                         </Link>
                       </div>
                     )}
@@ -391,7 +412,7 @@ export function GetWork({
             </p>
           )}
           <div {...stylex.props(styles.row)}>
-            {state === 'reading' ? (
+            {state === 'reading' || state === 'looking' ? (
               <Button onClick={() => window.chronicler.stopReading()}>
                 Stop
               </Button>
@@ -401,6 +422,7 @@ export function GetWork({
                   primary
                   disabled={
                     busy ||
+                    replacing ||
                     !start?.connected ||
                     problem?.kind === 'token' ||
                     (first && add.length === 0)
@@ -410,7 +432,7 @@ export function GetWork({
                   {back ? 'Read what’s new' : 'Start reading'}
                 </Button>
                 {back && (
-                  <Button disabled={busy} onClick={back}>
+                  <Button disabled={busy} onClick={() => back(changed)}>
                     Back to my work
                   </Button>
                 )}

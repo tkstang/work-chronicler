@@ -16,22 +16,24 @@ import {
 } from '@core/github/pull-requests';
 import { fetchPRReviews } from '@core/github/reviews';
 import { Octokit } from '@octokit/rest';
-import { getPRFilePath } from '@storage/paths';
-import { readAllPRReviews, readAllPRs } from '@storage/reader';
+import { getPRFilePath, getPRReviewFilePath } from '@storage/paths';
+import { readAllPRReviews, readAllPRs, readPRReview } from '@storage/reader';
 import { writeMarkdownFile } from '@storage/writer';
-import { splitReviewRecordsByReviewer } from '@wc-types/pr-review';
+import { getReviewActivityDates } from '@wc-types/pr-review';
 
 import type { ReadProgress } from '../shared/types';
-import type { describeQuarter } from './period';
+import { type describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
 
 type Quarter = ReturnType<typeof describeQuarter>;
 
-/** A repository somebody worked in, and what a search found there */
+/** One pull request a search found */
 export interface FoundItem {
   kind: 'change' | 'review';
   owner: string;
   repo: string;
+  /** What the log calls the repository: the name it had when it was first read */
+  storedAs: { owner: string; repo: string };
   item: SearchItem;
 }
 
@@ -173,7 +175,7 @@ export async function findWork(
   const items = (kind: FoundItem['kind'], found: Map<string, SearchItem>) =>
     [...found.values()].flatMap((item) => {
       const place = parseRepository(item);
-      return place ? [{ kind, ...place, item }] : [];
+      return place ? [{ kind, ...place, storedAs: place, item }] : [];
     });
   return {
     items: [...items('change', changes), ...items('review', reviews)],
@@ -181,20 +183,98 @@ export async function findWork(
   };
 }
 
-/** Reviews by somebody else in this log would pass for this person's */
-export async function checkReviewer(
-  workLog: string,
-  login: string,
-): Promise<void> {
-  const { foreignReviewers } = splitReviewRecordsByReviewer(
-    await readAllPRReviews(workLog),
-    login,
-  );
-  if (foreignReviewers.length > 0)
-    throw new ProblemError(
-      'This log has somebody else’s reviews in it',
-      `They are by ${foreignReviewers.join(', ')}, and this would add reviews by ${login}. Nothing was read.`,
+type Logged = Awaited<ReturnType<typeof readLogged>>;
+
+/** What a log has from GitHub, before anything is added to it */
+export async function readLogged(workLog: string) {
+  return {
+    changes: await readAllPRs(workLog),
+    reviews: await readAllPRReviews(workLog),
+  };
+}
+
+const nameOf = (owner: string, repo: string) =>
+  `${owner}/${repo}`.toLowerCase();
+
+/**
+ * Call each repository what the log calls it. GitHub only knows today's name,
+ * and under that one, work the person left out would come back as new.
+ */
+export function asStored(
+  items: FoundItem[],
+  { changes, reviews }: Logged,
+): FoundItem[] {
+  // Only the name differs, so these tell a pull request from every other
+  const before = new Map<string, { owner: string; repo: string }>();
+  for (const { frontmatter: pr } of changes)
+    before.set(`${pr.prNumber} ${new Date(pr.createdAt).getTime()}`, {
+      owner: pr.org,
+      repo: pr.repository,
+    });
+  for (const { pr } of reviews.map((file) => file.frontmatter))
+    before.set(`${pr.prNumber} ${pr.author} ${pr.title}`, {
+      owner: pr.org,
+      repo: pr.repository,
+    });
+  const today = new Set(items.map(({ owner, repo }) => nameOf(owner, repo)));
+  const names = new Map<string, FoundItem['storedAs']>();
+  for (const { kind, owner, repo, item } of items) {
+    const name = before.get(
+      kind === 'change'
+        ? `${item.number} ${new Date(item.created_at).getTime()}`
+        : `${item.number} ${item.user?.login} ${item.title}`,
     );
+    if (!name) continue;
+    const same = nameOf(name.owner, name.repo) === nameOf(owner, repo);
+    // A repository that is still there under that name is another one
+    if (same || !today.has(nameOf(name.owner, name.repo)))
+      names.set(nameOf(owner, repo), name);
+  }
+  return items.map((found) => ({
+    ...found,
+    storedAs: names.get(nameOf(found.owner, found.repo)) ?? found.storedAs,
+  }));
+}
+
+/** Somebody else's work in this log would pass for this person's */
+export function checkOwner({ changes, reviews }: Logged, login: string): void {
+  const others = new Set(
+    [
+      ...changes.map((file) => file.frontmatter.author),
+      ...reviews.map((file) => file.frontmatter.reviewer),
+    ].filter(
+      (name) =>
+        name !== 'unknown' && name.toLowerCase() !== login.toLowerCase(),
+    ),
+  );
+  if (others.size > 0)
+    throw new ProblemError(
+      'This log has somebody else’s work in it',
+      `It’s by ${[...others].join(', ')}, and this would add work by ${login}. Nothing was read. Two people need two profiles.`,
+    );
+}
+
+/** Whether the app shows a change in a quarter: by the day it was merged */
+export const isIn = (
+  quarter: { id: string },
+  { kind, item }: FoundItem,
+): boolean =>
+  kind === 'review' ||
+  quarterOf(item.pull_request?.merged_at ?? item.created_at) === quarter.id;
+
+/** Whether a change can be told from the one in the log without asking */
+function isCurrent(item: SearchItem, have: Logged['changes'][number]): boolean {
+  const plain = (text: string | null | undefined) =>
+    (text ?? '').replace(/\r\n?/g, '\n').trim();
+  const labels = item.labels.map((l) => (typeof l === 'string' ? l : l.name));
+  const state = mapPRState(item.state, item.pull_request?.merged_at ?? null);
+  return (
+    state !== 'open' &&
+    state === have.frontmatter.state &&
+    item.title === have.frontmatter.title &&
+    plain(item.body) === plain(have.body) &&
+    labels.sort().join('\n') === [...have.frontmatter.labels].sort().join('\n')
+  );
 }
 
 /**
@@ -207,7 +287,8 @@ export async function readWork({
   octokit,
   login,
   quarter,
-  items,
+  items: found,
+  logged,
   workLog,
   signal,
   progress,
@@ -216,22 +297,24 @@ export async function readWork({
   login: string;
   quarter: Quarter;
   items: FoundItem[];
+  logged: Logged;
   workLog: string;
   signal: AbortSignal;
   progress: (now: ReadProgress) => void;
 }): Promise<number> {
-  const nameOf = (owner: string, repo: string, number: number) =>
-    `${owner}/${repo}#${number}`.toLowerCase();
+  const numbered = (owner: string, repo: string, number: number) =>
+    `${nameOf(owner, repo)}#${number}`;
   const stored = new Map(
-    (await readAllPRs(workLog)).map((file) => [
-      nameOf(
-        file.frontmatter.org,
-        file.frontmatter.repository,
-        file.frontmatter.prNumber,
-      ),
-      file,
-    ]),
+    logged.changes.map((file) => {
+      const { org, repository, prNumber } = file.frontmatter;
+      return [numbered(org, repository, prNumber), file];
+    }),
   );
+  const inLog = ({ storedAs, item }: FoundItem) =>
+    stored.get(numbered(storedAs.owner, storedAs.repo, item.number));
+  // One that was merged in a later quarter belongs there. In the log it has
+  // to move there too.
+  const items = found.filter((one) => isIn(quarter, one) || inLog(one));
   const range = {
     since: new Date(`${quarter.start}T00:00:00.000Z`),
     // A record says up to when it's complete, and that can't be tomorrow
@@ -255,12 +338,13 @@ export async function readWork({
   };
   let missed = 0;
   progress(now);
-  for (const { kind, owner, repo, item } of items) {
+  for (const one of items) {
     signal.throwIfAborted();
-    const where = `${owner}/${repo}`;
+    const { kind, owner, repo, storedAs, item } = one;
+    const where = `${storedAs.owner}/${storedAs.repo}`;
     try {
       if (kind === 'review') {
-        const outcome = await fetchPRReviews({
+        await fetchPRReviews({
           octokit,
           item,
           owner,
@@ -268,21 +352,28 @@ export async function readWork({
           username: login,
           range,
           outputDir: workLog,
+          storedAs,
           useCache: true,
         });
-        if (outcome.kind !== 'empty') count(kind, where);
-      } else {
-        const have = stored.get(nameOf(owner, repo, item.number));
-        const state = mapPRState(
-          item.state,
-          item.pull_request?.merged_at ?? null,
+        // The search only knows that there is a review, not when it was
+        const record = await readPRReview(
+          getPRReviewFilePath(
+            workLog,
+            storedAs.owner,
+            storedAs.repo,
+            item.number,
+          ),
         );
+        const dates = record ? getReviewActivityDates(record.frontmatter) : [];
         if (
-          !have ||
-          state === 'open' ||
-          state !== have.frontmatter.state ||
-          item.title !== have.frontmatter.title
-        ) {
+          dates.some(
+            (date) => quarterOf(new Date(date).toISOString()) === quarter.id,
+          )
+        )
+          count(kind, where);
+      } else {
+        const have = inLog(one);
+        if (!have || !isCurrent(item, have)) {
           const { data } = await octokit.pulls
             .get({ owner, repo, pull_number: item.number })
             .catch(handleRateLimitError);
@@ -290,20 +381,21 @@ export async function readWork({
             have?.filePath ??
               getPRFilePath(
                 workLog,
-                owner,
-                data.base.repo.name,
+                storedAs.owner,
+                storedAs.repo,
                 new Date(data.created_at),
                 data.number,
               ),
             {
-              ...toPullRequest(owner, data, data),
+              ...toPullRequest(storedAs.owner, data, data),
+              repository: storedAs.repo,
               // Found by the command line's `link`, and still true
               jiraTickets: have?.frontmatter.jiraTickets ?? [],
             },
             data.body ?? '',
           );
         }
-        count(kind, where);
+        if (isIn(quarter, one)) count(kind, where);
       }
     } catch (error) {
       const { status, response } = error as {

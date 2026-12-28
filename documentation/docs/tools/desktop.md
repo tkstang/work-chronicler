@@ -49,6 +49,8 @@ page on GitHub.
   changed on GitHub.
 - **What it couldn't read** is listed as a gap, in the app and in the folder.
 - **A place you left out:** choose **Look for work in other places**.
+- **A renamed repository** keeps the name it has in your log, so what you left out of it
+  stays out.
 
 It is the same log and the same settings as the command line's, so `fetch` and the
 other commands work with it. For a report, or for Jira, use

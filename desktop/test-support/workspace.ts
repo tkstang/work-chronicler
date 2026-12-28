@@ -23,6 +23,7 @@ export function addChange(
     date = '2026-07-15T12:00:00Z',
     body = '',
     merged = true,
+    author = 'mara',
   } = {},
 ): void {
   file(
@@ -37,7 +38,7 @@ export function addChange(
       prNumber: number,
       repository: repo,
       org: 'acorn',
-      author: 'mara',
+      author,
       state: merged ? 'merged' : 'open',
       createdAt: date,
       mergedAt: merged ? date : null,

@@ -153,6 +153,8 @@ interface FetchPRReviewsParams {
   username: string;
   range: Range;
   outputDir: string;
+  /** The name the repository's records are stored under, if it had another */
+  storedAs?: { owner: string; repo: string };
   useCache?: boolean;
 }
 
@@ -171,7 +173,13 @@ export async function fetchPRReviews(
 ): Promise<PRReviewOutcome> {
   const { octokit, item, owner, repo, username, range, outputDir, useCache } =
     params;
-  const filePath = getPRReviewFilePath(outputDir, owner, repo, item.number);
+  const name = params.storedAs ?? { owner, repo };
+  const filePath = getPRReviewFilePath(
+    outputDir,
+    name.owner,
+    name.repo,
+    item.number,
+  );
   const stored = await readPRReview(filePath);
   if (!stored && existsSync(filePath)) {
     // Rewriting it would keep only this range's entries and lose the rest
@@ -270,8 +278,8 @@ export async function fetchPRReviews(
     reviewer: username,
     pr: {
       url: `https://github.com/${owner}/${repo}/pull/${item.number}`,
-      org: owner,
-      repository: repo,
+      org: name.owner,
+      repository: name.repo,
       prNumber: item.number,
       title: item.title,
       author: item.user?.login ?? 'unknown',

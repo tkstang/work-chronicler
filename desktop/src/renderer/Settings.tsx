@@ -60,6 +60,7 @@ export function Settings({
   const [start, setStart] = useState<Start | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
     void window.chronicler.start(personId).then((reply) => {
@@ -88,6 +89,8 @@ export function Settings({
           <div {...stylex.props(styles.wide)}>
             <TokenForm
               personId={personId}
+              checking={checking}
+              setChecking={setChecking}
               connected={(now) => {
                 setStart(now);
                 setReplacing(false);
@@ -118,7 +121,9 @@ export function Settings({
           <p>
             {agent
               ? `${AGENT_LABEL[agent.name].name}${agent.version ? ` ${agent.version}` : ''}`
-              : 'None was found on this Mac'}
+              : agents
+                ? 'None was found on this Mac'
+                : 'Looking for it…'}
           </p>
           <p {...stylex.props(styles.dim)}>
             {agent

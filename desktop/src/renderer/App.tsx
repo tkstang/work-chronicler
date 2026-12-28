@@ -284,7 +284,15 @@ export function App() {
             personId={snapshot?.personId}
             period={snapshot?.period.id}
             done={arrived}
-            back={snapshot ? () => setGetting(false) : undefined}
+            back={
+              snapshot
+                ? (changed) => {
+                    setGetting(false);
+                    if (changed)
+                      void open(snapshot.personId, snapshot.period.id);
+                  }
+                : undefined
+            }
           />
         ) : (
           <main {...stylex.props(styles.message)}>

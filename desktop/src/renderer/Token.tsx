@@ -17,12 +17,15 @@ const styles = stylex.create({
 export function TokenForm({
   personId,
   connected,
+  checking,
+  setChecking,
 }: {
   personId?: string;
   connected: (start: Start) => void;
+  checking: boolean;
+  setChecking: (checking: boolean) => void;
 }) {
   const [token, setToken] = useState('');
-  const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   return (
     <form

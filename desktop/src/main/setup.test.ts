@@ -288,7 +288,11 @@ describe('a log that is there', () => {
 
   it('leaves a log alone that somebody else is changing, or whose reviews it holds', async () => {
     await setup.connect(TOKEN);
-    github.pulls = [{ number: 1, title: 'Split payments' }];
+    github.pulls = [
+      { number: 1, title: 'Split payments' },
+      { number: 2, title: 'Garden', owner: 'mara', repo: 'garden' },
+    ];
+    const before = readFileSync(config(), 'utf-8');
     const lock = join(ws.mine, '.import-lock');
     mkdirSync(lock, { recursive: true });
     writeFileSync(
@@ -302,7 +306,7 @@ describe('a log that is there', () => {
         command: 'import',
       }),
     );
-    await expect(read()).rejects.toMatchObject({
+    await expect(read(['mara'])).rejects.toMatchObject({
       problem: { title: 'The log is being changed' },
     });
     rmSync(lock, { recursive: true });
@@ -310,9 +314,117 @@ describe('a log that is there', () => {
       reviewer: 'joss',
     });
     await expect(read()).rejects.toMatchObject({
-      problem: { title: 'This log has somebody else’s reviews in it' },
+      problem: { title: 'This log has somebody else’s work in it' },
     });
-    expect(existsSync(join(ws.mine, 'pull-requests'))).toBe(false);
+    rmSync(join(ws.mine, 'pr-reviews'), { recursive: true });
+    addChange(ws.mine, 9, 'Theirs', { author: 'joss' });
+    await expect(read(['mara'])).rejects.toMatchObject({
+      problem: { title: 'This log has somebody else’s work in it' },
+    });
+    // Not even the place that was ticked
+    expect(readFileSync(config(), 'utf-8')).toBe(before);
+  });
+
+  it('refuses a token that is somebody else’s', async () => {
+    const before = readFileSync(env(), 'utf-8');
+    github.login = 'joss';
+    await expect(setup.connect(TOKEN)).rejects.toMatchObject({
+      problem: { title: 'That token is joss’s' },
+    });
+    expect(readFileSync(env(), 'utf-8')).toBe(before);
+  });
+
+  it('keeps left-out work out when its repository gets another name', async () => {
+    const review = {
+      number: 5,
+      title: 'Faster search',
+      author: 'joss',
+      reviews: [{ by: 'mara', at: '2026-07-20T12:00:00Z' }],
+    };
+    github.pulls = [{ number: 1, title: 'Project Redwood' }, review];
+    await setup.connect(TOKEN);
+    await read();
+    const session = new Session(() => Promise.reject(new Error('no agent')));
+    const { records } = await session.open(undefined, Q3);
+    session.edit({
+      type: 'leave-out',
+      keys: records.map((r) => r.key),
+      out: true,
+    });
+
+    github.pulls = [
+      { number: 1, title: 'Project Redwood', repo: 'store' },
+      { ...review, repo: 'store' },
+      { number: 7, title: 'Since then', repo: 'store' },
+    ];
+    expect(await read()).toMatchObject({ changes: 2, reviews: 1 });
+    const again = await open();
+    expect(again.records.map((r) => [r.title, r.where, r.out])).toEqual([
+      ['Project Redwood', 'acorn/shop', true],
+      ['Since then', 'acorn/shop', false],
+      ['Faster search', 'acorn/shop', true],
+    ]);
+  });
+
+  it('counts only what is in the quarter, and lets a change move on', async () => {
+    addChange(ws.mine, 1, 'Long work', { merged: false });
+    const moved = '2026-10-05T12:00:00Z';
+    github.pulls = [
+      { number: 1, title: 'Long work', merged: moved },
+      { number: 2, title: 'More long work', merged: moved },
+      {
+        number: 5,
+        title: 'Reviewed later',
+        author: 'joss',
+        updated: moved,
+        reviews: [{ by: 'mara', at: moved }],
+      },
+    ];
+    await setup.connect(TOKEN);
+    expect((await setup.look(Q3)).places).toMatchObject([{ changes: 0 }]);
+    expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
+    // The one in the log is up to date, and nothing of the next quarter came
+    // along by chance
+    const { periods } = await open();
+    expect(periods).toEqual([{ id: '2026-Q4', label: 'Q4 2026', count: 1 }]);
+    expect(await setup.read('2026-Q4', [], () => {})).toMatchObject({
+      changes: 2,
+      reviews: 1,
+    });
+    // Read for the later quarter, the review still isn't in the earlier one
+    expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
+  });
+
+  it('updates the description of a change that was merged long ago', async () => {
+    github.pulls = [{ number: 1, title: 'Tips', body: 'First\r\nwords' }];
+    await setup.connect(TOKEN);
+    await read();
+    github.asked = [];
+    await read();
+    expect(github.asked.join()).not.toContain('/pulls/1');
+    github.pulls[0]!.body = 'Better words';
+    await read();
+    expect(
+      readFileSync(
+        join(ws.mine, 'pull-requests/acorn/shop/2026-07-15_1.md'),
+        'utf-8',
+      ),
+    ).toContain('Better words');
+  });
+
+  it('shows a quarter that was read while another was open', async () => {
+    addChange(ws.mine, 1, 'Earlier', { date: '2026-04-15T12:00:00Z' });
+    addChange(ws.mine, 2, 'Tips');
+    const session = new Session(() => Promise.reject(new Error('no agent')));
+    await session.open(undefined, '2026-Q2');
+    github.pulls = [
+      { number: 2, title: 'Tips' },
+      { number: 3, title: 'Refunds' },
+    ];
+    await setup.connect(TOKEN);
+    await read();
+    session.forget();
+    expect((await session.open('own:mine', Q3)).records).toHaveLength(2);
   });
 
   it('doesn’t read for somebody who reports to the person', async () => {

@@ -180,15 +180,18 @@ if (!app.requestSingleInstanceLock()) {
     setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
   );
   handle('read', (quarter, add, person) =>
-    setup.read(
-      Quarter.parse(quarter),
-      z.array(Id).max(1000).parse(add),
-      (now) => {
-        for (const window of BrowserWindow.getAllWindows())
-          window.webContents.send('progress', now);
-      },
-      Id.optional().parse(person),
-    ),
+    setup
+      .read(
+        Quarter.parse(quarter),
+        z.array(Id).max(1000).parse(add),
+        (now) => {
+          for (const window of BrowserWindow.getAllWindows())
+            window.webContents.send('progress', now);
+        },
+        Id.optional().parse(person),
+      )
+      // Stopped halfway, it has still written something
+      .finally(() => work.forget()),
   );
   handle('stop-reading', () => {
     setup.stop();

@@ -110,6 +110,8 @@ export class Session {
   private prepared: (SortRequest & { id: string; revision: number }) | null =
     null;
   private revision = 0;
+  /** The log was written to, so what is kept of it is out of date */
+  private stale = false;
   /** Counts the reads, to tell the latest from one that ends late */
   private reads = 0;
   private running: AbortController | null = null;
@@ -143,6 +145,7 @@ export class Session {
       opened?.person.id === person.id &&
       periodId &&
       periodId !== opened.period &&
+      !this.stale &&
       filterOf(person) === opened.filter
         ? { ...opened, records: opened.log }
         : await readLog(person);
@@ -185,6 +188,7 @@ export class Session {
     const choices = loadChoices(person, period.id);
     clearUnfinished(person);
     // Only now that everything could be read does it replace what is shown
+    this.stale = false;
     this.cancel();
     this.people = people;
     this.broken = broken;
@@ -202,6 +206,11 @@ export class Session {
     };
     this.revision += 1;
     return this.snapshot();
+  }
+
+  /** Something new was read into a log: open it from the disk next time */
+  forget(): void {
+    this.stale = true;
   }
 
   edit(edit: Edit): Snapshot {

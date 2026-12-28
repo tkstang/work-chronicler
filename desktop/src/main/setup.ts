@@ -29,12 +29,14 @@ import {
 
 import type { Place, ReadProgress, ReadResult, Start } from '../shared/types';
 import {
-  checkReviewer,
+  asStored,
+  checkOwner,
   connect,
   explain,
   type FoundItem,
-  type FoundWork,
   findWork,
+  isIn,
+  readLogged,
   readWork,
   whoseToken,
 } from './github';
@@ -57,18 +59,24 @@ interface Target {
 type Org = Config['github']['orgs'][number];
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const isWhole = (org: Org) => org.repos.includes('*');
-const covers = (orgs: Org[], { owner, repo }: FoundItem) =>
-  orgs.some(
-    (org) =>
-      same(org.name, owner) &&
-      (isWhole(org) || org.repos.some((name) => same(name, repo))),
+/** Under its own name or the one in the log: the settings may have either */
+const covers = (orgs: Org[], { owner, repo, storedAs }: FoundItem) =>
+  [{ owner, repo }, storedAs].some((place) =>
+    orgs.some(
+      (org) =>
+        same(org.name, place.owner) &&
+        (isWhole(org) || org.repos.some((name) => same(name, place.repo))),
+    ),
   );
 
 /** Everything that belongs to a place on the list, by the place's ID */
-function toPlaces({ items }: FoundWork, orgs: Org[]): Place[] {
+function toPlaces(items: FoundItem[], orgs: Org[]): Place[] {
   const places = new Map<string, Place & { names: Set<string> }>();
   for (const found of items) {
-    const { owner, repo, kind } = found;
+    const {
+      kind,
+      storedAs: { owner, repo },
+    } = found;
     const known = covers(orgs, found);
     // Somebody who listed repositories meant those, so others are offered
     // one by one
@@ -146,6 +154,13 @@ export class Setup {
     } catch (error) {
       throw explain(error);
     }
+    const whose = target?.config.github.username;
+    if (whose && !same(whose, login))
+      throw new ProblemError(
+        `That token is ${login}’s`,
+        `This log is for ${whose}’s work, so the token wasn’t kept. Sign in to GitHub as ${whose} and make one there.`,
+        'token',
+      );
     if (target) setProfileToken(target.profile, 'GITHUB_TOKEN', token);
     else this.pending = { token, login };
     return this.start(personId);
@@ -158,8 +173,15 @@ export class Setup {
     const target = this.target(personId);
     return this.run(async (signal) => {
       const { found } = await this.find(target, period, signal);
+      const items = target
+        ? asStored(found.items, await readLogged(target.person.workLog))
+        : found.items;
+      const quarter = describeQuarter(period);
       return {
-        places: toPlaces(found, target?.config.github.orgs ?? []),
+        places: toPlaces(
+          items.filter((one) => isIn(quarter, one)),
+          target?.config.github.orgs ?? [],
+        ),
         problems: found.problems,
       };
     });
@@ -176,15 +198,20 @@ export class Setup {
     return this.run(async (signal) => {
       const quarter = describeQuarter(period);
       const { octokit, login, found } = await this.find(before, period, signal);
-      const { person, config } = this.keepPlaces(before, login, add, quarter);
-      const items = found.items.filter((f) => covers(config.github.orgs, f));
-      await checkReviewer(person.workLog, login);
+      const { person } = before ?? this.makeProfile(login, add, quarter);
 
       const release = this.lock(person.workLog);
       const { problems } = found;
       const save = (finished: boolean, missed: number) =>
         saveRead(person.choicesDir, period, { finished, missed, problems });
       try {
+        const logged = await readLogged(person.workLog);
+        checkOwner(logged, login);
+        // Only now that it will be read
+        const { config } = this.keepPlaces(person.id, login, before ? add : []);
+        const items = asStored(found.items, logged).filter((one) =>
+          covers(config.github.orgs, one),
+        );
         save(false, 0);
         const last = { changes: 0, reviews: 0 };
         const missed = await readWork({
@@ -192,6 +219,7 @@ export class Setup {
           login,
           quarter,
           items,
+          logged,
           workLog: person.workLog,
           signal,
           progress: (now) => {
@@ -287,30 +315,31 @@ export class Setup {
     return { octokit, login, found };
   }
 
-  /** Make the profile, or add places to the one there is */
-  private keepPlaces(
-    target: Target | null,
+  private makeProfile(
     login: string,
     add: string[],
     quarter: { start: string },
   ): Target {
-    if (!target) {
-      const profile = FIRST_PROFILES.find((name) => !profileExists(name));
-      if (!profile || !this.pending)
-        throw new ProblemError('A log couldn’t be started here');
-      const first = listProfiles().length === 0;
-      createProfile(
-        profile,
-        ConfigSchema.parse({
-          github: { username: login, orgs: add.map((name) => ({ name })) },
-          fetch: { since: quarter.start },
-        }),
-      );
-      setProfileToken(profile, 'GITHUB_TOKEN', this.pending.token);
-      if (first) initializeWorkspaceWithProfile(profile);
-      this.pending = null;
-      return this.target(`own:${profile}`) as Target;
-    }
+    const profile = FIRST_PROFILES.find((name) => !profileExists(name));
+    if (!profile || !this.pending)
+      throw new ProblemError('A log couldn’t be started here');
+    const first = listProfiles().length === 0;
+    createProfile(
+      profile,
+      ConfigSchema.parse({
+        github: { username: login, orgs: add.map((name) => ({ name })) },
+        fetch: { since: quarter.start },
+      }),
+    );
+    setProfileToken(profile, 'GITHUB_TOKEN', this.pending.token);
+    if (first) initializeWorkspaceWithProfile(profile);
+    this.pending = null;
+    return this.target(`own:${profile}`) as Target;
+  }
+
+  /** Add places to the settings, and whose work it is if they don't say */
+  private keepPlaces(personId: string, login: string, add: string[]): Target {
+    const target = this.target(personId) as Target;
     const { username } = target.config.github;
     const path = getProfileConfigPath(target.profile);
     updateConfigFile({
@@ -353,7 +382,7 @@ export class Setup {
         return current;
       },
     });
-    return this.target(target.person.id) as Target;
+    return this.target(personId) as Target;
   }
 
   /** `import` and `filter` wait for this, and this for them */

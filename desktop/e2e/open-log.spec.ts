@@ -491,6 +491,12 @@ for (const scheme of ['light', 'dark'] as const) {
       ).toBeChecked();
       await page.getByRole('checkbox', { name: /^mara/ }).click();
       await shot('2-places');
+      // A token that doesn't cover the right place isn't the end
+      await button('Use another token').click();
+      await expect(button('Start reading')).toBeDisabled();
+      await page.getByLabel('GitHub token').fill(TOKEN);
+      await button('Connect').click();
+      await page.getByRole('checkbox', { name: /^mara/ }).click();
       expect(existsSync(ws.root)).toBe(false);
 
       await button('Start reading').click();

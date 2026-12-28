@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fetching replaces a stored PR, review or ticket in one step, so a write that
+  fails halfway (a full disk) no longer empties a file that was fine.
 - `search_messages` and `search_documents` refuse a malformed cursor with
   `cursor-invalid` even when the filtered subset predates the import and
   the result would be empty; they returned an empty page instead.
