@@ -4,6 +4,7 @@
  * Contains the core logic for fetching tickets from JIRA.
  */
 
+import { RateLimitError } from '@core/github/errors';
 import {
   getTicketFilePath,
   type JiraInstanceConfig,
@@ -14,7 +15,6 @@ import {
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
 
-import { RateLimitError } from '../github/github.utils';
 import type {
   FetchJiraOptions,
   JiraFetchResult,

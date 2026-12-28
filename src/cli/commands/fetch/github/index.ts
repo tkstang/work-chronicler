@@ -16,6 +16,7 @@ import {
   resolveReportIds,
   resolveReportOutputDir,
 } from '@commands/fetch/fetch-manager.utils';
+import { RateLimitError } from '@core/github/errors';
 import {
   DIRECTORIES,
   findConfigPath,
@@ -33,7 +34,7 @@ import {
   fetchGitHubReviews,
   MANAGER_REVIEWS_SKIPPED,
 } from './github-reviews.utils';
-import { fetchGitHubPRs, RateLimitError } from './github.utils';
+import { fetchGitHubPRs } from './github.utils';
 
 interface FetchGitHubOptions {
   config?: string;

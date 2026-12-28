@@ -16,7 +16,7 @@ import {
   resolveReportIds,
   resolveReportOutputDir,
 } from '@commands/fetch/fetch-manager.utils';
-import { RateLimitError } from '@commands/fetch/github/github.utils';
+import { RateLimitError } from '@core/github/errors';
 import {
   DIRECTORIES,
   findConfigPath,

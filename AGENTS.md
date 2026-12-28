@@ -69,6 +69,7 @@ work-chronicler/
 │   │   └── tools/              # One module per tool: name, title, schema, handler(input, context); errors.ts holds the closed error codes
 │   └── core/                   # Shared types, config, storage
 │       ├── config/             # Config loading and schema (Zod)
+│       ├── github/             # GitHub search, records and rate limits, shared with the Mac app
 │       ├── import/             # Import envelope checks, planning and atomic commit
 │       ├── linking/            # PR-URL normalization and mention resolution
 │       ├── storage/            # Markdown file reader/writer, filtered subset
