@@ -67,7 +67,8 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
   const [id, setId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [copied, setCopied] = useState(false);
+  /** The draft that was copied last */
+  const [copied, setCopied] = useState<string | null>(null);
   const { drafts, revision } = snapshot;
   const shown = drafts.find((d) => d.id === id) ?? drafts[0];
   const shownId = shown?.id;
@@ -101,7 +102,6 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
           value={shown.id}
           onChange={(e) => {
             setId(e.target.value);
-            setCopied(false);
           }}
         >
           {drafts.map((d, i) => (
@@ -113,10 +113,10 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
         <Button
           onClick={async () => {
             const reply = await window.chronicler.copyDraft(shown.id);
-            setCopied(reply.ok);
+            if (reply.ok) setCopied(shown.id);
           }}
         >
-          {copied ? 'Copied' : 'Copy draft'}
+          {copied === shown.id ? 'Copied' : 'Copy draft'}
         </Button>
         <Button onClick={() => window.chronicler.showDraft(shown.id)}>
           Show in Finder

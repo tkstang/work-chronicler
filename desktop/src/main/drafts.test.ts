@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   addChange,
+  addMessage,
   makeWorkspace,
   type Workspace,
 } from '../../test-support/workspace';
@@ -101,6 +102,18 @@ it('saves nothing when it is stopped, and keeps the drafts before it', async () 
   expect(readdirSync(outputs)).toEqual(['self-review-2026-Q3-draft-1']);
 });
 
+it('does not bring back a profile that was deleted while it was written', async () => {
+  let answer!: (text: string) => void;
+  const { session, snapshot } = await open(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  const writing = session.write(snapshot.revision, 'codex');
+  rmSync(join(ws.root, 'profiles/mine'), { recursive: true });
+  answer('Done [1]');
+  await expect(writing).rejects.toThrow('couldn’t be saved');
+  expect(readdirSync(join(ws.root, 'profiles'))).toEqual(['team']);
+});
+
 it('leaves out of a retry what was left out since', async () => {
   let fail = true;
   const { session, snapshot, sent, key } = await open(() => {
@@ -131,10 +144,19 @@ it('leaves out of a retry what was left out since', async () => {
 
 it('waits for a look at what is new or changed', async () => {
   const { session, sent } = await open('Done [1]');
+  addMessage(ws.mine, 1, 'Same words', {
+    channel: 'old-name',
+    channelId: 'C1',
+  });
+  await session.open();
   session.edit({ type: 'ask', text: 'What went well?' });
   addChange(ws.mine, 2, 'Retry receipts', { body: 'Now about something else' });
   addChange(ws.mine, 3, 'Brand new');
   addChange(ws.mine, 4, 'Also new');
+  addMessage(ws.mine, 1, 'Same words', {
+    channel: 'new-name',
+    channelId: 'C1',
+  });
   const later = await open('Done [1]');
   const names = (keys: string[]) =>
     keys.map((k) => later.snapshot.records.find((r) => r.key === k)!.title);
@@ -142,6 +164,8 @@ it('waits for a look at what is new or changed', async () => {
     'Retry receipts',
     'Brand new',
     'Also new',
+    // Its channel has another name now
+    'Same words',
   ]);
   await expect(
     later.session.write(later.snapshot.revision, 'codex'),
@@ -260,6 +284,8 @@ it('understands lists and ranges of references', () => {
   const text =
     'Led it [03], **tested** it [5, 7–9]. See [the plan] and [**2026**].';
   expect(referencesIn(text)).toEqual(['3', '5', '7', '8', '9', '2026']);
+  // Far more than there can be: not known, instead of just its two ends
+  expect(referencesIn('All of it [1–5000]')).toEqual(['1–5000']);
   expect(withoutReferences('Led it [3], tested it [5, 7–9].')).toBe(
     'Led it, tested it.',
   );

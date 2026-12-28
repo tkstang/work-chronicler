@@ -63,11 +63,13 @@ export type Ask = (
 ) => Promise<string>;
 
 /** Changes whenever what a record says does */
-const fingerprint = ({ title, text, state }: LogRecord): string =>
-  createHash('sha256')
-    .update(JSON.stringify([title, text, state]))
+const fingerprint = (record: LogRecord): string => {
+  const { kind, title, text, state, where, date } = record;
+  return createHash('sha256')
+    .update(JSON.stringify([kind, title, text, state, where, date]))
     .digest('base64url')
     .slice(0, 12);
+};
 
 const looksOf = (records: LogRecord[]) =>
   Object.fromEntries(records.map((r) => [r.key, fingerprint(r)]));

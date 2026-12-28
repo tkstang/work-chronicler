@@ -67,11 +67,14 @@ setTimeout(() => {
 let ws: Workspace;
 let home: string;
 let app: ElectronApplication;
+/** From every window that was opened */
+let errors: string[];
 
 const at = (day: number) =>
   new Date(Date.UTC(2026, 6, 1 + (day % 90), 12)).toISOString();
 
 test.beforeEach(() => {
+  errors = [];
   ws = makeWorkspace();
   home = mkdtempSync(join(tmpdir(), 'wc-desktop-home-'));
   mkdirSync(join(home, '.local/bin'), { recursive: true });
@@ -128,6 +131,10 @@ async function launch(colorScheme: 'light' | 'dark'): Promise<Page> {
     colorScheme,
   });
   const page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   await page.setViewportSize({ width: 1180, height: 780 });
   return page;
 }
@@ -136,10 +143,7 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`opens a log, sorts it and keeps a correction (${scheme})`, async () => {
     const shot = (name: string) =>
       page.screenshot({ path: test.info().outputPath(`${name}.png`) });
-    const errors: string[] = [];
     let page = await launch(scheme);
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
     // Everything, by where it came from, beside exactly what would be sent
     await expect(page.getByText('148 lines')).toBeVisible();
@@ -216,9 +220,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('leaves things out, finds them and hands the folder over', async () => {
   addChange(ws.mine, 500, 'Fix the checkout for Redwood', { date: at(40) });
-  const errors: string[] = [];
   const page = await launch('light');
-  page.on('pageerror', (error) => errors.push(error.message));
   const shot = (name: string) =>
     page.screenshot({ path: test.info().outputPath(`${name}.png`) });
   const folder = page.getByRole('region', { name: 'The folder' });
@@ -328,9 +330,7 @@ test('leaves things out, finds them and hands the folder over', async () => {
 });
 
 test('writes a draft, and looks before it sends anything new', async () => {
-  const errors: string[] = [];
   let page = await launch('light');
-  page.on('pageerror', (error) => errors.push(error.message));
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
   const tab = (name: string | RegExp) =>
@@ -346,10 +346,21 @@ test('writes a draft, and looks before it sends anything new', async () => {
   await expect(page.getByLabel('Questions to answer')).toHaveValue('');
   await page.getByLabel('Whose work').selectOption({ index: 0 });
   await button('Leave it unsorted').click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue(
+    'Only for Mara',
+  );
   await page.getByLabel('Questions to answer').fill('What went well?');
+  // Looking at something else keeps what was typed, and it still has to be saved
+  await tab('As sent').click();
+  await expect(button('Write draft')).toBeDisabled();
+  await tab(/^Folder/).click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue(
+    'What went well?',
+  );
   await button('Save questions').click();
   await expect(button('Save questions')).toBeHidden();
   await button('Write draft').click();
+  await expect(button('What gets sorted')).toBeDisabled();
   await button('Stop').click();
   await expect(page.getByText('Stopped. No draft was saved.')).toBeVisible();
   await expect(tab(/Drafts/)).toBeHidden();

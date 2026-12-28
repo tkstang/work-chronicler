@@ -19,11 +19,12 @@ export function splitCitations(text: string): (string | Citation[])[] {
       ? part
       : part.split(/\s*[,;]\s*/).map((label) => {
           const [from = 0, to = from] = label.split(/\s*[–-]\s*/).map(Number);
-          const last = to > from && to - from < MAX_RANGE ? to : from;
-          const numbers = Array.from({ length: last - from + 1 }, (_, n) =>
-            String(from + n),
+          const size = Math.abs(to - from) + 1;
+          // No record is called that, so it counts as one that isn't there
+          if (size > MAX_RANGE) return { label, numbers: [label] };
+          const numbers = Array.from({ length: size }, (_, n) =>
+            String(Math.min(from, to) + n),
           );
-          if (to !== last) numbers.push(String(to));
           return { label, numbers };
         }),
   );

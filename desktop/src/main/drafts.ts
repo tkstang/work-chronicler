@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -105,7 +106,8 @@ export function saveDraft(
   const work = join(person.outputsDir, UNFINISHED);
   try {
     clearUnfinished(person);
-    mkdirSync(person.outputsDir, { recursive: true });
+    // Not its parents: a profile that was deleted meanwhile stays deleted
+    if (!existsSync(person.outputsDir)) mkdirSync(person.outputsDir);
     // A review is nobody else's business, on a Mac that people share either
     mkdirSync(work, { mode: 0o700 });
     const about = { agent, created: new Date().toISOString() };

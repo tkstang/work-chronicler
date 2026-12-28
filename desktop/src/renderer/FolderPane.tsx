@@ -145,8 +145,9 @@ interface PaneProps {
   edit: (edit: Edit) => Promise<boolean>;
   show: (view: FolderView) => void;
   choose: (id: string) => void;
-  /** Whether there is something typed that isn't saved */
-  typing: (on: boolean) => void;
+  /** The questions as they have been typed */
+  questions: string;
+  typeQuestions: (text: string) => void;
   disabled: boolean;
 }
 
@@ -156,13 +157,7 @@ export function FolderPane({
 }: PaneProps & { view: FolderView }) {
   return (
     <div {...stylex.props(styles.body)}>
-      {view === 'folder' && (
-        <Overview
-          // What is typed belongs to one person's quarter
-          key={`${props.snapshot.personId} ${props.snapshot.period.id} ${props.snapshot.questions}`}
-          {...props}
-        />
-      )}
+      {view === 'folder' && <Overview {...props} />}
       {view === 'sent' && <AsSent {...props} />}
       {view === 'out' && <LeftOut {...props} />}
       {view === 'gaps' && <Gaps {...props} />}
@@ -185,15 +180,11 @@ function Overview({
   edit,
   show,
   choose,
-  typing,
+  questions,
+  typeQuestions,
   disabled,
 }: PaneProps) {
-  const [questions, setQuestions] = useState(snapshot.questions);
   const unsaved = questions.trim() !== snapshot.questions;
-  useEffect(() => {
-    typing(unsaved);
-    return () => typing(false);
-  }, [typing, unsaved]);
   const inside = snapshot.records.filter((r) => r.inFolder);
   const unnamed = rows.filter((r) => snapshot.unnamed.includes(r.id));
   const loose = rows.find((r) => r.id === 'none');
@@ -290,7 +281,7 @@ function Overview({
             aria-label="Questions to answer"
             value={questions}
             maxLength={10_000}
-            onChange={(e) => setQuestions(e.target.value)}
+            onChange={(e) => typeQuestions(e.target.value)}
           />
         </div>
         {unsaved && (

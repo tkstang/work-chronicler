@@ -124,6 +124,9 @@ function about(
   return `${name} writes it on the account it’s signed in to. ${size} go to ${to}${gaps.length > 0 ? `, with ${count(gaps.length, 'gap')} named` : ''}.`;
 }
 
+const QUESTIONS = 'questions';
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -138,7 +141,12 @@ export function App() {
   /** What became of the last Save or Copy */
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [typing, setTyping] = useState(false);
+  /**
+   * What has been typed and not saved, by person, quarter and field. Kept
+   * here so that looking at something else doesn't lose it.
+   */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [renaming, setRenaming] = useState(false);
   const [running, setRunning] = useState<'sort' | 'write' | null>(null);
 
   /** Show what came back: the new state, or why there is none */
@@ -181,6 +189,14 @@ export function App() {
   const edit = async (change: Edit) => {
     const reply = await window.chronicler.edit(change);
     if (reply.ok && change.type === 'merge') setChosen(change.into);
+    if (reply.ok && (change.type === 'say' || change.type === 'ask')) {
+      // It's saved, so what is saved is what counts from now on
+      const id = change.type === 'say' ? change.id : QUESTIONS;
+      const { personId, period } = reply.value;
+      setTyped(
+        ({ [`${personId} ${period.id} ${id}`]: _saved, ...rest }) => rest,
+      );
+    }
     take(reply);
     return reply.ok;
   };
@@ -256,6 +272,21 @@ export function App() {
     (r) => r.inFolder && r.project === undefined,
   ).length;
   const locked = busy || snapshot.proposal;
+  const field = (id: string) => `${snapshot.personId} ${period.id} ${id}`;
+  const type = (id: string, text: string) =>
+    setTyped((now) => ({ ...now, [field(id)]: text }));
+  /** Where there is something typed that isn't saved */
+  const unsaved = [
+    { id: QUESTIONS, name: 'Questions to answer', saved: snapshot.questions },
+    ...snapshot.projects.map(({ id, name }) => ({
+      id,
+      name,
+      saved: snapshot.said[id] ?? '',
+    })),
+  ].filter(({ id, saved }) => {
+    const text = typed[field(id)];
+    return text !== undefined && oneLine(text) !== oneLine(saved);
+  });
   const agent = chosenAgent(agents);
   const nothing = !snapshot.records.some((r) => r.inFolder);
   const handOver = async (how: 'save' | 'copy') => {
@@ -318,6 +349,7 @@ export function App() {
                   key={name}
                   type="button"
                   aria-current={tab === name}
+                  disabled={running === 'write'}
                   onClick={() => setTab(name)}
                   {...stylex.props(styles.tab, tab === name && styles.tabOn)}
                 >
@@ -397,7 +429,14 @@ export function App() {
       )}
       {!sorting && !snapshot.proposal && fresh > 0 && (
         <Notice
-          actions={<Button onClick={() => setTab('sorting')}>Sort them</Button>}
+          actions={
+            <Button
+              disabled={running === 'write'}
+              onClick={() => setTab('sorting')}
+            >
+              Sort them
+            </Button>
+          }
         >
           {count(fresh, 'record')} {fresh === 1 ? 'isn’t' : 'aren’t'} sorted
           yet.
@@ -465,13 +504,15 @@ export function App() {
               {row ? (
                 <ProjectPane
                   // An unfinished rename belongs to one person's quarter
-                  key={`${snapshot.personId} ${period.id} ${row.id} ${snapshot.said[row.id] ?? ''}`}
+                  key={field(row.id)}
                   row={row}
                   rows={rows}
                   edit={edit}
                   openLink={(key) => window.chronicler.openLink(key)}
-                  said={snapshot.said[row.id] ?? ''}
-                  typing={setTyping}
+                  said={typed[field(row.id)] ?? snapshot.said[row.id] ?? ''}
+                  type={(text) => type(row.id, text)}
+                  unsaved={unsaved.some(({ id }) => id === row.id)}
+                  renaming={setRenaming}
                   disabled={locked}
                 />
               ) : (
@@ -482,7 +523,8 @@ export function App() {
                   edit={edit}
                   show={setView}
                   choose={setChosen}
-                  typing={setTyping}
+                  questions={typed[field(QUESTIONS)] ?? snapshot.questions}
+                  typeQuestions={(text) => type(QUESTIONS, text)}
                   disabled={locked}
                 />
               )}
@@ -503,8 +545,8 @@ export function App() {
                 ) : (
                   <>
                     <p {...stylex.props(styles.dim)}>
-                      {typing
-                        ? 'Save what you typed first, or it won’t be in the draft.'
+                      {renaming || unsaved.length > 0
+                        ? `Save what you typed${unsaved.length > 0 ? ` under “${unsaved.map(({ name }) => name).join('”, “')}”` : ''} first, or it won’t be in the draft.`
                         : (done ?? about(snapshot, agent))}
                     </p>
                     <div {...stylex.props(styles.controls)}>
@@ -523,7 +565,11 @@ export function App() {
                           <Button
                             primary
                             disabled={
-                              locked || nothing || typing || running !== null
+                              locked ||
+                              nothing ||
+                              renaming ||
+                              unsaved.length > 0 ||
+                              running !== null
                             }
                             onClick={() => write(agent.name)}
                           >
