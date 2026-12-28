@@ -19,6 +19,7 @@ import { Octokit } from '@octokit/rest';
 import { getPRFilePath, getPRReviewFilePath } from '@storage/paths';
 import { readAllPRReviews, readAllPRs, readPRReview } from '@storage/reader';
 import { writeMarkdownFile } from '@storage/writer';
+import type { PullRequest } from '@wc-types/pr';
 import { getReviewActivityDates } from '@wc-types/pr-review';
 
 import type { ReadProgress } from '../shared/types';
@@ -188,8 +189,9 @@ type Logged = Awaited<ReturnType<typeof readLogged>>;
 /** What a log has from GitHub, before anything is added to it */
 export async function readLogged(workLog: string) {
   return {
-    changes: await readAllPRs(workLog),
-    reviews: await readAllPRReviews(workLog),
+    // One that can't be opened could be somebody else's
+    changes: await readAllPRs(workLog, { strict: true }),
+    reviews: await readAllPRReviews(workLog, { strict: true }),
   };
 }
 
@@ -197,38 +199,57 @@ const nameOf = (owner: string, repo: string) =>
   `${owner}/${repo}`.toLowerCase();
 
 /**
- * Call each repository what the log calls it. GitHub only knows today's name,
- * and under that one, work the person left out would come back as new.
+ * Call each repository what the log calls it. A search only knows today's
+ * name, and under that one, work the person left out would come back as new.
+ * GitHub still answers to an earlier name, and says what it is now.
  */
-export function asStored(
+export async function asStored(
+  octokit: Octokit,
   items: FoundItem[],
   { changes, reviews }: Logged,
-): FoundItem[] {
-  // Only the name differs, so these tell a pull request from every other
-  const before = new Map<string, { owner: string; repo: string }>();
-  for (const { frontmatter: pr } of changes)
-    before.set(`${pr.prNumber} ${new Date(pr.createdAt).getTime()}`, {
-      owner: pr.org,
-      repo: pr.repository,
-    });
-  for (const { pr } of reviews.map((file) => file.frontmatter))
-    before.set(`${pr.prNumber} ${pr.author} ${pr.title}`, {
-      owner: pr.org,
-      repo: pr.repository,
-    });
+): Promise<FoundItem[]> {
+  const logged = new Map<
+    string,
+    { owner: string; repo: string; numbers: Set<number> }
+  >();
+  for (const { org, repository, prNumber } of [
+    ...changes.map((file) => file.frontmatter),
+    ...reviews.map((file) => file.frontmatter.pr),
+  ]) {
+    const name = nameOf(org, repository);
+    const known = logged.get(name) ?? {
+      owner: org,
+      repo: repository,
+      numbers: new Set(),
+    };
+    logged.set(name, known);
+    known.numbers.add(prNumber);
+  }
   const today = new Set(items.map(({ owner, repo }) => nameOf(owner, repo)));
+  /** Numbers in repositories the log doesn't have under today's name */
+  const unknown = new Set(
+    items
+      .filter(({ owner, repo }) => !logged.has(nameOf(owner, repo)))
+      .map(({ item }) => item.number),
+  );
   const names = new Map<string, FoundItem['storedAs']>();
-  for (const { kind, owner, repo, item } of items) {
-    const name = before.get(
-      kind === 'change'
-        ? `${item.number} ${new Date(item.created_at).getTime()}`
-        : `${item.number} ${item.user?.login} ${item.title}`,
-    );
-    if (!name) continue;
-    const same = nameOf(name.owner, name.repo) === nameOf(owner, repo);
-    // A repository that is still there under that name is another one
-    if (same || !today.has(nameOf(name.owner, name.repo)))
-      names.set(nameOf(owner, repo), name);
+  for (const [name, { owner, repo, numbers }] of logged) {
+    if (today.has(name)) {
+      names.set(name, { owner, repo });
+      continue;
+    }
+    // Only one that has a record in common could bring it back
+    if (![...numbers].some((number) => unknown.has(number))) continue;
+    try {
+      const { data } = await octokit.repos
+        .get({ owner, repo })
+        .catch(handleRateLimitError);
+      names.set(data.full_name.toLowerCase(), { owner, repo });
+    } catch (error) {
+      // Gone, or out of this token's reach, so none of these is it
+      if (!isAccessError(error) || (error as { status: number }).status === 401)
+        throw error;
+    }
   }
   return items.map((found) => ({
     ...found,
@@ -254,18 +275,23 @@ export function checkOwner({ changes, reviews }: Logged, login: string): void {
     );
 }
 
-/** Whether the app shows a change in a quarter: by the day it was merged */
+/**
+ * Whether something belongs in a quarter: a change by the day it was merged.
+ * When a review was given, only reading it tells. It can't be older than what
+ * was reviewed.
+ */
 export const isIn = (
   quarter: { id: string },
   { kind, item }: FoundItem,
 ): boolean =>
-  kind === 'review' ||
-  quarterOf(item.pull_request?.merged_at ?? item.created_at) === quarter.id;
+  kind === 'review'
+    ? quarterOf(item.created_at) <= quarter.id
+    : quarterOf(item.pull_request?.merged_at ?? item.created_at) === quarter.id;
 
 /** Whether a change can be told from the one in the log without asking */
 function isCurrent(item: SearchItem, have: Logged['changes'][number]): boolean {
   const plain = (text: string | null | undefined) =>
-    (text ?? '').replace(/\r\n?/g, '\n').trim();
+    (text ?? '').replace(/\r\n?/g, '\n');
   const labels = item.labels.map((l) => (typeof l === 'string' ? l : l.name));
   const state = mapPRState(item.state, item.pull_request?.merged_at ?? null);
   return (
@@ -275,6 +301,25 @@ function isCurrent(item: SearchItem, have: Logged['changes'][number]): boolean {
     plain(item.body) === plain(have.body) &&
     labels.sort().join('\n') === [...have.frontmatter.labels].sort().join('\n')
   );
+}
+
+/** Keep what the command line's `link` and `analyze` found out, while it holds */
+function withAnalysis(pr: PullRequest, before?: PullRequest): PullRequest {
+  if (!before) return pr;
+  const { impact, jiraTickets, ...rest } = before;
+  const decides = ({
+    title,
+    labels,
+    additions,
+    deletions,
+    changedFiles,
+  }: Omit<PullRequest, 'impact' | 'jiraTickets'>) =>
+    JSON.stringify([title, labels, additions, deletions, changedFiles]);
+  return {
+    ...pr,
+    jiraTickets,
+    ...(impact && decides(pr) === decides(rest) && { impact }),
+  };
 }
 
 /**
@@ -386,22 +431,31 @@ export async function readWork({
                 new Date(data.created_at),
                 data.number,
               ),
-            {
-              ...toPullRequest(storedAs.owner, data, data),
-              repository: storedAs.repo,
-              // Found by the command line's `link`, and still true
-              jiraTickets: have?.frontmatter.jiraTickets ?? [],
-            },
+            withAnalysis(
+              {
+                ...toPullRequest(storedAs.owner, data, data),
+                repository: storedAs.repo,
+              },
+              have?.frontmatter,
+            ),
             data.body ?? '',
           );
         }
         if (isIn(quarter, one)) count(kind, where);
       }
     } catch (error) {
-      const { status, response } = error as {
+      const { status, response, code } = error as {
         status?: number;
         response?: unknown;
+        code?: string;
       };
+      if (status === undefined && code && !signal.aborted)
+        throw new ProblemError(
+          'Your log couldn’t be written to',
+          `${(error as Error).message}. What was read before that is kept.`,
+          'failed',
+          { cause: error },
+        );
       // These would go wrong for everything that is left as well
       if (
         signal.aborted ||

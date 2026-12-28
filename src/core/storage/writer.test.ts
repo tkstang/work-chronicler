@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,4 +36,12 @@ it('leaves the earlier file when a write fails', () => {
   writeMarkdownFile(file, record, 'Second words');
   expect(readFileSync(file, 'utf-8')).toContain('Second words');
   expect(readdirSync(dir)).toEqual(['1.md']);
+});
+
+it('leaves a file as private as it was', () => {
+  const file = join(dir, '1.md');
+  writeMarkdownFile(file, record, 'First words');
+  chmodSync(file, 0o600);
+  writeMarkdownFile(file, record, 'Second words');
+  expect(statSync(file).mode & 0o777).toBe(0o600);
 });

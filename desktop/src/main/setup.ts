@@ -172,9 +172,13 @@ export class Setup {
   ): Promise<{ places: Place[]; problems: string[] }> {
     const target = this.target(personId);
     return this.run(async (signal) => {
-      const { found } = await this.find(target, period, signal);
+      const { octokit, found } = await this.find(target, period, signal);
       const items = target
-        ? asStored(found.items, await readLogged(target.person.workLog))
+        ? await asStored(
+            octokit,
+            found.items,
+            await readLogged(target.person.workLog),
+          )
         : found.items;
       const quarter = describeQuarter(period);
       return {
@@ -207,11 +211,10 @@ export class Setup {
       try {
         const logged = await readLogged(person.workLog);
         checkOwner(logged, login);
+        const stored = await asStored(octokit, found.items, logged);
         // Only now that it will be read
         const { config } = this.keepPlaces(person.id, login, before ? add : []);
-        const items = asStored(found.items, logged).filter((one) =>
-          covers(config.github.orgs, one),
-        );
+        const items = stored.filter((one) => covers(config.github.orgs, one));
         save(false, 0);
         const last = { changes: 0, reviews: 0 };
         const missed = await readWork({

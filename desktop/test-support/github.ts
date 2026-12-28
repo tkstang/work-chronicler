@@ -33,6 +33,8 @@ export class FakeGitHub {
   /** How many searches to refuse, as when there were too many in a minute */
   busy = 0;
   headers: Record<string, string> = {};
+  /** What a repository is called now, by its earlier name */
+  renamed: Record<string, string> = {};
 
   answer(url: URL, authorization: string | null): Answer {
     this.asked.push(decodeURIComponent(url.pathname + url.search));
@@ -60,6 +62,15 @@ export class FakeGitHub {
         headers: this.headers,
         body: this.search(url.searchParams),
       };
+    const name = /^\/repos\/([^/]+\/[^/]+)$/.exec(url.pathname)?.[1];
+    if (name) {
+      const now = this.renamed[name] ?? name;
+      return this.pulls
+        .map(complete)
+        .some((p) => `${p.owner}/${p.repo}` === now)
+        ? { status: 200, body: { full_name: now } }
+        : { status: 404, body: { message: 'Not Found' } };
+    }
     const [, owner, repo, number, rest] =
       /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)(?:\/(\w+))?$/.exec(
         url.pathname,

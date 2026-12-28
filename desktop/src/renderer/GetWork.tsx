@@ -196,7 +196,7 @@ export function GetWork({
                 : `Nothing was found for ${when}`,
             detail: [
               reply.value.missed > 0
-                ? 'GitHub lists them but doesn’t give them to this token.'
+                ? 'Reading again may help. If it doesn’t, the token may not cover them.'
                 : 'If that’s wrong, the token may not cover the place your work is in.',
               ...reply.value.problems,
             ].join(' '),
@@ -305,7 +305,7 @@ export function GetWork({
                                     count(place.changes, 'change'),
                                   // Only reading them shows whose quarter
                                   // they were in
-                                  place.reviews > 0 && 'reviews',
+                                  place.reviews > 0 && 'maybe reviews',
                                 ]
                                   .filter(Boolean)
                                   .join(', ')}

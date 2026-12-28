@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -354,16 +355,57 @@ describe('a log that is there', () => {
 
     github.pulls = [
       { number: 1, title: 'Project Redwood', repo: 'store' },
-      { ...review, repo: 'store' },
+      {
+        ...review,
+        title: 'Much faster search',
+        repo: 'store',
+        updated: '2026-08-01T12:00:00Z',
+      },
       { number: 7, title: 'Since then', repo: 'store' },
     ];
+    github.renamed = { 'acorn/shop': 'acorn/store' };
     expect(await read()).toMatchObject({ changes: 2, reviews: 1 });
     const again = await open();
     expect(again.records.map((r) => [r.title, r.where, r.out])).toEqual([
       ['Project Redwood', 'acorn/shop', true],
       ['Since then', 'acorn/shop', false],
-      ['Faster search', 'acorn/shop', true],
+      ['Much faster search', 'acorn/shop', true],
     ]);
+  });
+
+  it('doesn’t take one repository for another', async () => {
+    const first = (repo: string) => ({
+      number: 1,
+      title: 'Initial commit',
+      author: 'joss',
+      repo,
+      reviews: [{ by: 'mara', at: '2026-07-20T12:00:00Z', body: repo }],
+    });
+    github.pulls = [first('shop')];
+    await setup.connect(TOKEN);
+    await read();
+    github.pulls = [first('printer')];
+    await read();
+    expect((await open()).records.map((r) => r.where).sort()).toEqual([
+      'acorn/printer',
+      'acorn/shop',
+    ]);
+  });
+
+  it('says when the log itself can’t be written to', async () => {
+    addChange(ws.mine, 1, 'Tips');
+    github.pulls = [{ number: 2, title: 'Refunds' }];
+    await setup.connect(TOKEN);
+    const dir = join(ws.mine, 'pull-requests/acorn/shop');
+    chmodSync(dir, 0o500);
+    await expect(read()).rejects.toMatchObject({
+      problem: { title: 'Your log couldn’t be written to' },
+    });
+    chmodSync(dir, 0o700);
+    const theirs = join(dir, '2026-07-15_1.md');
+    chmodSync(theirs, 0o000);
+    await expect(read()).rejects.toThrow();
+    expect(existsSync(join(dir, '2026-07-15_2.md'))).toBe(false);
   });
 
   it('counts only what is in the quarter, and lets a change move on', async () => {
@@ -379,9 +421,19 @@ describe('a log that is there', () => {
         updated: moved,
         reviews: [{ by: 'mara', at: moved }],
       },
+      {
+        number: 6,
+        title: 'Made and reviewed later',
+        author: 'joss',
+        repo: 'later',
+        created: moved,
+        reviews: [{ by: 'mara', at: moved }],
+      },
     ];
     await setup.connect(TOKEN);
-    expect((await setup.look(Q3)).places).toMatchObject([{ changes: 0 }]);
+    expect((await setup.look(Q3)).places).toMatchObject([
+      { id: 'acorn', changes: 0, repos: 1 },
+    ]);
     expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
     // The one in the log is up to date, and nothing of the next quarter came
     // along by chance
@@ -389,7 +441,7 @@ describe('a log that is there', () => {
     expect(periods).toEqual([{ id: '2026-Q4', label: 'Q4 2026', count: 1 }]);
     expect(await setup.read('2026-Q4', [], () => {})).toMatchObject({
       changes: 2,
-      reviews: 1,
+      reviews: 2,
     });
     // Read for the later quarter, the review still isn't in the earlier one
     expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
@@ -402,14 +454,19 @@ describe('a log that is there', () => {
     github.asked = [];
     await read();
     expect(github.asked.join()).not.toContain('/pulls/1');
+    const file = join(ws.mine, 'pull-requests/acorn/shop/2026-07-15_1.md');
+    // As `analyze --tag-prs` does
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf-8').replace('---\n', '---\nimpact: "minor"\n'),
+    );
+    github.pulls[0]!.body = '    Better words';
+    await read();
     github.pulls[0]!.body = 'Better words';
     await read();
-    expect(
-      readFileSync(
-        join(ws.mine, 'pull-requests/acorn/shop/2026-07-15_1.md'),
-        'utf-8',
-      ),
-    ).toContain('Better words');
+    const text = readFileSync(file, 'utf-8');
+    expect(text).toContain('\nBetter words');
+    expect(text).toContain('impact: "minor"');
   });
 
   it('shows a quarter that was read while another was open', async () => {

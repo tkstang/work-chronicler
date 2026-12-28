@@ -1,8 +1,10 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -56,6 +58,8 @@ export function writeMarkdownFile(
   const temp = join(dir, `.${basename(filePath)}.${process.pid}.tmp`);
   try {
     writeFileSync(temp, serializeMarkdownFile(frontmatter, body), 'utf-8');
+    // Somebody may have closed the earlier one to other accounts
+    if (existsSync(filePath)) chmodSync(temp, statSync(filePath).mode);
     renameSync(temp, filePath);
   } catch (error) {
     rmSync(temp, { force: true });
