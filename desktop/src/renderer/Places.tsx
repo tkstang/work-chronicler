@@ -4,7 +4,7 @@ import type { Edit, Snapshot, Source, ViewRecord } from '../shared/types';
 import { color } from './tokens.stylex';
 import { Check } from './ui';
 import { Weeks } from './Weeks';
-import { perWeek, SOURCES, summarize } from './words';
+import { count, perWeek, SOURCES, summarize } from './words';
 
 const styles = stylex.create({
   group: { marginBottom: '18px' },
@@ -52,17 +52,23 @@ export function Places({
   disabled: boolean;
 }) {
   const records = snapshot.records.filter((r) => r.status !== 'hidden');
+  const hidden = snapshot.records.length - records.length;
   const sources = new Map<Source, Map<string, ViewRecord[]>>();
   for (const record of records) {
-    const places = sources.get(record.source) ?? new Map();
-    places.set(record.where, [...(places.get(record.where) ?? []), record]);
+    const places =
+      sources.get(record.source) ?? new Map<string, ViewRecord[]>();
+    const inPlace = places.get(record.place);
+    if (inPlace) inPlace.push(record);
+    else places.set(record.place, [record]);
     sources.set(record.source, places);
   }
   const rows = [...sources].map(([source, places]) => ({
     source,
     places: [...places]
-      .map(([where, inPlace]) => ({
-        where,
+      .map(([place, inPlace]) => ({
+        place,
+        // Records are in order of date: the latest name counts
+        where: inPlace.at(-1)?.where ?? '',
         inPlace,
         weeks: perWeek(inPlace, snapshot.period.start),
       }))
@@ -73,7 +79,7 @@ export function Places({
     ...rows.flatMap((r) => r.places.flatMap((p) => p.weeks)),
   );
 
-  return rows.map(({ source, places }) => {
+  const groups = rows.map(({ source, places }) => {
     const sourceOn = !snapshot.off.includes(source);
     return (
       <section key={source} {...stylex.props(styles.group)}>
@@ -90,11 +96,10 @@ export function Places({
           </label>
         </h2>
         <ul>
-          {places.map(({ where, inPlace, weeks }) => {
-            const place = `${source}|${where}`;
+          {places.map(({ place, where, inPlace, weeks }) => {
             const on = sourceOn && !snapshot.off.includes(place);
             return (
-              <li key={where} {...stylex.props(styles.row)}>
+              <li key={place} {...stylex.props(styles.row)}>
                 <Check
                   aria-label={where}
                   checked={on}
@@ -120,4 +125,16 @@ export function Places({
       </section>
     );
   });
+
+  return (
+    <>
+      {groups}
+      {hidden > 0 && (
+        <p {...stylex.props(styles.off)}>
+          {count(hidden, 'more record')} {hidden === 1 ? 'is' : 'are'} hidden by
+          the filter you saved in Terminal, and never sent.
+        </p>
+      )}
+    </>
+  );
 }

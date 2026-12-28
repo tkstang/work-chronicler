@@ -35,13 +35,18 @@ On an Intel Mac the app is in `dist/mac`.
 3. Choose **Sort into projects**.
 
 Sorting needs Codex or Claude Code, installed and signed in on this Mac. The app
+looks for `codex` and `claude` in `~/.local/bin`, `/opt/homebrew/bin`,
+`/usr/local/bin` and `~/.npm-global/bin`, whatever your shell's `PATH` says. It
 starts it in the background on that account, without tools, web access or a saved
 session, and it uses your plan like any other request.
 
 ## Put it right
 
 Rename a project, merge it into another, or move a record. **Undo** takes back
-the last change. Records that arrive later join the projects you have.
+the last change. After a later fetch or import, choose **Read the log again**, then
+**See what's new** and **Sort into projects**: new records can join the projects you
+have.
+
 **Sort everything again** leaves alone what you renamed, merged or moved, and
 shows its result before it replaces anything.
 
@@ -49,12 +54,13 @@ shows its result before it replaces anything.
 
 Only sorting sends anything, and only when you choose it: one line per record,
 with its kind, repository or channel, date and title. For a message, the line has
-the first 120 characters. When projects exist already, their names and a few
-example titles go along. It goes to the agent's provider: OpenAI for Codex,
+the first 120 characters. When projects exist already, a few titles from each go
+along as examples. It goes to the agent's provider: OpenAI for Codex,
 Anthropic for Claude Code.
 
-Unticking something keeps it out of every later request. It cannot take back what
-was sent before.
+Unticking something keeps it out of every later request for that person and quarter,
+until you tick it again. A new quarter starts with everything ticked. It cannot take
+back what was sent before.
 
 Codex also reads your own `AGENTS.md` when it starts. The request tells it to set
 those instructions aside.
@@ -63,5 +69,6 @@ those instructions aside.
 
 The app never changes the log. Your projects and corrections are in a `desktop/`
 folder in the profile, or in the report's folder in a manager profile, with one
-file per quarter. Records that a saved [filter](link-analyze-filter.md) leaves out
-show as hidden and are never sent.
+file per quarter. With a saved [filter](link-analyze-filter.md), the app uses the
+filtered records, as other commands do. It counts what the filter leaves out as
+hidden, and never sends it.

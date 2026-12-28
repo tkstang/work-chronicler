@@ -24,18 +24,22 @@ export interface ViewRecord {
   key: string;
   kind: RecordKind;
   source: Source;
-  /** Repository, channel or ticket project */
+  /** The place's lasting identity, for {@link Edit} `tick` */
+  place: string;
+  /** What the repository, channel or ticket project is called */
   where: string;
   /** Day in UTC, `YYYY-MM-DD` */
   date: string;
   title: string;
   hasLink: boolean;
+  /** Merged or resolved */
+  done: boolean;
   status: RecordStatus;
   /**
    * Project ID, `routine`, null when nobody could say, or undefined when it
    * has not been sorted yet
    */
-  place?: string | null;
+  project?: string | null;
 }
 
 export interface ViewProject {
@@ -51,7 +55,7 @@ export interface Snapshot {
   period: { id: string; label: string; months: string; start: string };
   records: ViewRecord[];
   projects: ViewProject[];
-  /** Sources (`slack`) and places (`github|org/repo`) that are unticked */
+  /** Sources (`slack`) and places that are unticked */
   off: string[];
   sorted: boolean;
   /** A new suggestion is shown that has not replaced the old one yet */
@@ -111,7 +115,7 @@ export interface Bridge {
   edit(edit: Edit): Promise<Reply<Snapshot>>;
   undo(): Promise<Reply<Snapshot>>;
   preview(mode: SortMode): Promise<Reply<Preview>>;
-  sort(previewId: string): Promise<Reply<SortResult>>;
+  sort(previewId: string, agent: AgentName): Promise<Reply<SortResult>>;
   cancel(): Promise<Reply<null>>;
   settle(use: boolean): Promise<Reply<Snapshot>>;
   agents(choose?: AgentName): Promise<Reply<Agents>>;

@@ -17,6 +17,20 @@ const TESTED: Record<AgentName, string> = { codex: '0.180', claude: '2.1' };
 const TIME_LIMIT_MS = 10 * 60_000;
 const MAX_OUTPUT = 20_000_000;
 
+/** The process groups that are running now */
+const groups = new Set<number>();
+
+/** End every agent at once, for when the app itself is about to be gone */
+export function killAgents(): void {
+  for (const group of groups) {
+    try {
+      process.kill(-group, 'SIGKILL');
+    } catch {
+      // Already gone
+    }
+  }
+}
+
 /** Fixed places, not the search path, which a program could have changed */
 function findProgram(name: AgentName): string | null {
   const home = homedir();
@@ -221,13 +235,15 @@ export async function askAgent(
         env: environment(),
         detached: true,
       });
+      const { pid } = child;
+      if (pid) groups.add(pid);
       let stdout = '';
       let stderr = '';
       let stopped: 'cancelled' | 'late' | 'long' | null = null;
       let force: NodeJS.Timeout | undefined;
       const kill = (how: NodeJS.Signals) => {
         try {
-          if (child.pid) process.kill(-child.pid, how);
+          if (pid) process.kill(-pid, how);
         } catch {
           // Already gone
         }
@@ -243,6 +259,7 @@ export async function askAgent(
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted) cancel();
       const done = () => {
+        if (pid) groups.delete(pid);
         clearTimeout(limit);
         clearTimeout(force);
         signal.removeEventListener('abort', cancel);

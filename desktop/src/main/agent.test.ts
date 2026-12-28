@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AgentName } from '../shared/types';
-import { askAgent, findAgents } from './agent';
+import { askAgent, findAgents, killAgents } from './agent';
 
 let home: string;
 beforeEach(() => {
@@ -94,6 +94,21 @@ it('stops the agent and what it started', async () => {
   const asked = ask('claude', stop.signal);
   await vi.waitFor(() => expect(existsSync(join(home, 'started'))).toBe(true));
   stop.abort();
+  await expect(asked).rejects.toMatchObject({ problem: { kind: 'cancelled' } });
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(existsSync(join(home, 'still-running'))).toBe(false);
+});
+
+it('leaves nothing running when the app quits, even what won’t stop', async () => {
+  install(
+    'claude',
+    'trap "" TERM\ntouch "$HOME/started"; sleep 1; touch "$HOME/still-running"',
+  );
+  const stop = new AbortController();
+  const asked = ask('claude', stop.signal);
+  await vi.waitFor(() => expect(existsSync(join(home, 'started'))).toBe(true));
+  stop.abort();
+  killAgents();
   await expect(asked).rejects.toMatchObject({ problem: { kind: 'cancelled' } });
   await new Promise((resolve) => setTimeout(resolve, 1300));
   expect(existsSync(join(home, 'still-running'))).toBe(false);

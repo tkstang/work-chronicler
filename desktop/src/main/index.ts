@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
 import { z } from 'zod';
 
 import type { AgentName, Agents, Reply } from '../shared/types';
-import { askAgent, findAgents } from './agent';
+import { askAgent, findAgents, killAgents } from './agent';
 import { ProblemError } from './problem';
 import { Session } from './session';
 import { chooseAgent, chosenAgent } from './settings';
@@ -66,16 +66,8 @@ if (!app.requestSingleInstanceLock()) {
   handle('edit', (edit) => work.edit(EditSchema.parse(edit)));
   handle('undo', () => work.undo());
   handle('preview', (mode) => work.preview(Mode.parse(mode)));
-  handle('sort', async (id) => {
-    const { chosen } = await agents();
-    if (!chosen) {
-      throw new ProblemError(
-        'Codex or Claude Code is needed to sort',
-        'Neither is on this Mac. Install one, sign in there and try again.',
-      );
-    }
-    return work.sort(Id.parse(id), chosen);
-  });
+  // The window says which agent, so it's the one it showed
+  handle('sort', (id, agent) => work.sort(Id.parse(id), Agent.parse(agent)));
   handle('cancel', () => {
     work.cancel();
     return null;
@@ -98,7 +90,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform !== 'darwin') app.quit();
   });
   // Nothing keeps running once the app is gone
-  app.on('will-quit', () => work.cancel());
+  app.on('will-quit', killAgents);
   void app.whenReady().then(() => {
     hardenSession(session.defaultSession);
     createWindow();

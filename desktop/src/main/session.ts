@@ -9,7 +9,13 @@ import {
   type SortResult,
 } from '../shared/types';
 import { type Choices, loadChoices, NO_CHOICES, saveChoices } from './choices';
-import { listPeople, type LogRecord, type Person, readLog } from './log';
+import {
+  filterOf,
+  listPeople,
+  type LogRecord,
+  type Person,
+  readLog,
+} from './log';
 import { describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
 import {
@@ -37,6 +43,8 @@ interface Opened {
   /** This period's records only */
   records: LogRecord[];
   unreadable: number;
+  /** The saved filter the log was read with */
+  filter: string;
   choices: Choices;
 }
 
@@ -65,7 +73,7 @@ export class Session {
   async open(personId?: string, periodId?: string): Promise<Snapshot> {
     this.cancel();
     const { people, currentId, broken } = listPeople();
-    const person = people.find((p) => p.id === (personId ?? currentId));
+    let person = people.find((p) => p.id === (personId ?? currentId));
     if (!person) {
       throw broken.length > 0
         ? new ProblemError(
@@ -79,10 +87,24 @@ export class Session {
           );
     }
     const { opened } = this;
-    const { records, unreadable } =
-      opened?.person.id === person.id && periodId && periodId !== opened.period
-        ? { records: opened.log, unreadable: opened.unreadable }
+    let log =
+      opened?.person.id === person.id &&
+      periodId &&
+      periodId !== opened.period &&
+      filterOf(person) === opened.filter
+        ? { ...opened, records: opened.log }
         : await readLog(person);
+    if (!personId && log.records.length === 0) {
+      // Nobody was asked for: start with somebody who has something to show
+      for (const other of people) {
+        const theirs = other === person ? log : await readLog(other);
+        if (theirs.records.length === 0) continue;
+        person = other;
+        log = theirs;
+        break;
+      }
+    }
+    const { records, unreadable, filter } = log;
     const counts = new Map<string, number>();
     for (const { date } of records) {
       const quarter = quarterOf(date);
@@ -113,6 +135,7 @@ export class Session {
       log: records,
       records: records.filter((r) => quarterOf(r.date) === period.id),
       unreadable,
+      filter,
       choices,
     };
     this.revision += 1;
@@ -238,6 +261,12 @@ export class Session {
         'Have another look at what would be sent, then sort again.',
       );
     }
+    if (filterOf(this.current().person) !== this.current().filter) {
+      throw new ProblemError(
+        'Your saved filter has changed',
+        'Nothing was sent. Read the log again to see what would go now.',
+      );
+    }
     if (this.running) throw new ProblemError('It’s already sorting');
     if (prepared.lines.length === 0)
       throw new ProblemError('There’s nothing to sort');
@@ -278,9 +307,8 @@ export class Session {
 
   /** Use the new suggestion, or keep what was there */
   settle(use: boolean): Snapshot {
-    const { proposal } = this;
+    if (this.proposal && use) this.replace(this.proposal);
     this.proposal = null;
-    if (proposal && use) this.replace(proposal);
     return this.snapshot();
   }
 
@@ -319,7 +347,7 @@ export class Session {
         ...record,
         hasLink: url !== null,
         status: hidden ? 'hidden' : isOff(record, shown.off) ? 'off' : 'in',
-        place: shown.placed[record.key],
+        project: shown.placed[record.key],
       })),
       projects: shown.projects.map(({ id, name, about }) => ({
         id,

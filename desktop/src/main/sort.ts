@@ -6,7 +6,7 @@ import type { LogRecord } from './log';
 import { ProblemError } from './problem';
 
 /** Titles of a project that show the agent what belongs in it */
-const EXAMPLES = 5;
+const EXAMPLES = 8;
 /** Far below what either agent can read at once, far above a full quarter */
 const MAX_REQUEST_CHARACTERS = 400_000;
 
@@ -23,20 +23,19 @@ export interface SortRequest {
 
 /** Whether a record's source, repository or channel is unticked */
 export const isOff = (
-  record: Pick<LogRecord, 'source' | 'where'>,
+  record: Pick<LogRecord, 'source' | 'place'>,
   off: string[],
-): boolean =>
-  off.includes(record.source) ||
-  off.includes(`${record.source}|${record.where}`);
+): boolean => off.includes(record.source) || off.includes(record.place);
 
 /** Projects that sorting everything again leaves as they are */
 const keptIds = (choices: Choices) =>
   new Set(choices.projects.filter((p) => p.kept).map((p) => p.id));
 
 /**
- * Build a request from nothing but what is still in. A record that is
- * unticked or hidden is in no line and in no example, and a project that has
- * no other records isn't named.
+ * Build a request from nothing but what is still in: a record that is
+ * unticked or hidden is in no line and in no example. A project is described
+ * by examples only, because its name can come from a title that has been
+ * unticked since.
  */
 export function buildRequest(
   records: LogRecord[],
@@ -78,10 +77,10 @@ export function buildRequest(
     ...(existing.length > 0
       ? [
           '',
-          'These projects exist already. Add a record to one of them when it fits, and start a new project only for work that fits none:',
+          'These projects exist already, each with a few of its titles. Add a record to one of them when it fits, and start a new project only for work that fits none:',
           ...existing.map(
-            ({ project, titles }, i) =>
-              `P${i + 1} | ${project.name} | for example: ${titles.slice(-EXAMPLES).join('; ')}`,
+            ({ titles }, i) =>
+              `P${i + 1} | ${titles.slice(-EXAMPLES).join('; ')}`,
           ),
         ]
       : []),
@@ -166,14 +165,14 @@ export function applyAnswer(
     );
   }
 
-  const places = new Map<string, Set<string | null>>();
+  const places = new Map<string, string | null>();
   const named = new Map<string, number>();
   const put = (numbers: number[], place: string | null) => {
     for (const number of numbers) {
       const key = request.keys[number - 1];
       if (key === undefined) continue;
       named.set(key, (named.get(key) ?? 0) + 1);
-      places.set(key, (places.get(key) ?? new Set()).add(place));
+      places.set(key, place);
     }
   };
 
@@ -217,7 +216,7 @@ export function applyAnswer(
   let unclear = 0;
   for (const key of request.keys) {
     if (named.get(key) === 1) {
-      placed[key] = [...places.get(key)!][0] ?? null;
+      placed[key] = places.get(key) ?? null;
     } else {
       placed[key] = null;
       unclear += 1;

@@ -42,11 +42,11 @@ const text = fs.readFileSync(0, 'utf-8');
 fs.appendFileSync(process.env.HOME + '/sent', text + '\\n=====\\n');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
-const old = [...text.matchAll(/^(P\\d+) \\| ([^|]+) \\|/gm)];
+const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
 const topics = [['New checkout', 'Split payments, tips and the cart', /checkout/], ['Receipt retries', 'Receipts that print once', /receipt/], ['Search speed', 'Faster results', /search/]];
 const answer = { projects: [], existing: [], routine: by(/Bump/), unsure: by(/typo/) };
 for (const [name, about, re] of topics) {
-  const id = old.find((o) => o[2].trim() === name)?.[1];
+  const id = old.find((o) => re.test(o[2]))?.[1];
   const records = by(re);
   if (records.length) (id ? answer.existing : answer.projects).push(id ? { id, records } : { name, about, records });
 }
@@ -66,8 +66,11 @@ test.beforeEach(() => {
   ws = makeWorkspace();
   home = mkdtempSync(join(tmpdir(), 'wc-desktop-home-'));
   mkdirSync(join(home, '.local/bin'), { recursive: true });
-  writeFileSync(join(home, '.local/bin/codex'), AGENT);
-  chmodSync(join(home, '.local/bin/codex'), 0o755);
+  // Both, so that the app never starts a real one
+  for (const name of ['codex', 'claude']) {
+    writeFileSync(join(home, '.local/bin', name), AGENT);
+    chmodSync(join(home, '.local/bin', name), 0o755);
+  }
   const verbs = ['Fix', 'Test', 'Speed up', 'Document', 'Rework'];
   for (let n = 1; n <= 60; n++) {
     const verb = verbs[n % 5];
@@ -161,9 +164,17 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(project('Paper trail')).toBeVisible();
     await shot('4-corrected');
 
-    // Joss has nothing to do with any of it
-    await page.getByLabel('Whose work').selectOption({ index: 1 });
+    // Joss has nothing to do with any of it, not even with a half-typed name
+    const who = page.getByLabel('Whose work');
+    await who.selectOption({ index: 1 });
     await expect(page.getByText('1 line,')).toBeVisible();
+    await page.getByRole('button', { name: 'Sort into projects' }).click();
+    await expect(project('New checkout')).toContainText('1 change');
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByLabel('Project name').fill('Not for Mara');
+    await who.selectOption({ index: 0 });
+    await expect(project('New checkout')).toContainText('61 changes');
+    await expect(page.getByLabel('Project name')).toBeHidden();
 
     // It's all still there the next time
     await app.close();

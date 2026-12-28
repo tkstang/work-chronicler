@@ -17,7 +17,8 @@ door between it and the window, and `src/renderer` shows what it is told.
   it, so both tools read a log the same way.
 - **What is shown is what is sent.** `Session.sort` only sends a request that
   `Session.preview` built and the window showed. Build every request from what
-  is still ticked: nothing unticked or hidden may be in a line or an example.
+  is still ticked: nothing unticked or hidden may be in a line or an example,
+  and a name the agent made up may repeat it, so names stay out too.
 - **The user wins.** Nothing the agent answers may undo a rename, a merge or a
   move, and an answer that comes after a change is thrown away.
 - **The agent gets no tools.** It runs in an empty folder on its existing

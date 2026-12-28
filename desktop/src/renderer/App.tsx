@@ -134,11 +134,11 @@ export function App() {
     if (reply.ok && change.type === 'merge') setChosen(change.into);
     take(reply);
   };
-  const sort = async (previewId: string) => {
+  const sort = async (previewId: string, agent: AgentName) => {
     setRunning(true);
     setProblem(null);
     setNote(null);
-    const reply = await window.chronicler.sort(previewId);
+    const reply = await window.chronicler.sort(previewId, agent);
     setRunning(false);
     if (reply.ok) {
       setSnapshot(reply.value.snapshot);
@@ -188,7 +188,7 @@ export function App() {
         b.records.length - a.records.length,
     )[0];
   const fresh = snapshot.records.filter(
-    (r) => r.status === 'in' && r.place === undefined,
+    (r) => r.status === 'in' && r.project === undefined,
   ).length;
   const locked = busy || snapshot.proposal;
 
@@ -367,7 +367,8 @@ export function App() {
           ) : (
             row && (
               <ProjectPane
-                key={row.id}
+                // An unfinished rename belongs to one person's quarter
+                key={`${snapshot.personId} ${period.id} ${row.id}`}
                 row={row}
                 rows={rows}
                 edit={edit}

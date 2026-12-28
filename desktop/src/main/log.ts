@@ -49,10 +49,15 @@ export interface LogRecord {
   key: string;
   kind: RecordKind;
   source: Source;
+  /** The place's lasting identity: a Slack channel keeps its ID when renamed */
+  place: string;
+  /** What the place is called */
   where: string;
   date: string;
   title: string;
   url: string | null;
+  /** Merged or resolved */
+  done: boolean;
   hidden: boolean;
 }
 
@@ -160,10 +165,12 @@ async function readDirectory(
       key: `change:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
       kind: 'change',
       source: 'github',
+      place: `github|${pr.org}/${pr.repository}`.toLowerCase(),
       where: `${pr.org}/${pr.repository}`,
       date: pr.mergedAt ?? pr.createdAt,
       title: oneLine(pr.title, MAX_TITLE),
       url: pr.url,
+      done: pr.mergedAt !== null,
     });
   }
   for (const { frontmatter } of splitReviewRecordsByReviewer(reviews, github)
@@ -181,10 +188,12 @@ async function readDirectory(
         key: `review:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
         kind: 'review',
         source: 'github',
+        place: `github|${pr.org}/${pr.repository}`.toLowerCase(),
         where: `${pr.org}/${pr.repository}`,
         date,
         title: oneLine(pr.title, MAX_TITLE),
         url: pr.url,
+        done: false,
       });
     }
   }
@@ -193,10 +202,12 @@ async function readDirectory(
       key: `ticket:${ticket.org}/${ticket.key}`,
       kind: 'ticket',
       source: 'jira',
+      place: `jira|${ticket.org}/${ticket.project}`,
       where: ticket.project,
       date: ticket.resolvedAt ?? ticket.createdAt,
       title: oneLine(`${ticket.key} ${ticket.summary}`, MAX_TITLE),
       url: ticket.url,
+      done: ticket.resolvedAt !== null,
     });
   }
   for (const { frontmatter: record, body } of imported.records) {
@@ -205,6 +216,7 @@ async function readDirectory(
       key: `${record.type}:${importedRecordIdentityKey(getImportedRecordIdentity(record))}`,
       kind: record.type,
       source: record.source,
+      place: `${record.source}|${record.sourceAccount}${message ? `/${message.container.id}` : ''}`,
       where: message
         ? message.container.name
           ? `#${message.container.name}`
@@ -216,21 +228,30 @@ async function readDirectory(
           ? oneLine(record.document.title, MAX_TITLE)
           : oneLine(body, MAX_MESSAGE),
       url: record.url,
+      done: false,
     });
   }
   return { records, unreadable };
 }
 
+/** Which saved filter a log has: it changes with every filter run */
+export function filterOf(person: Pick<Person, 'workLog'>): string {
+  const subset = getFilteredSubsetState(person.workLog);
+  return subset.status === 'selected' ? subset.generation : subset.status;
+}
+
 /**
- * Every record in a person's log. Nothing is written. What the command
- * line's saved filter leaves out is there too, marked as hidden.
+ * Every record in a person's log. Nothing is written. With a saved filter,
+ * the records are the filter's own copies, as for every other command, and
+ * what it leaves out is there too, marked as hidden.
  *
  * @throws {ProblemError} While another run is changing the log
  */
 export async function readLog(
   person: Pick<Person, 'workLog' | 'github'>,
-): Promise<{ records: LogRecord[]; unreadable: number }> {
+): Promise<{ records: LogRecord[]; unreadable: number; filter: string }> {
   try {
+    const filter = filterOf(person);
     const subset = getFilteredSubsetState(person.workLog);
     if (subset.status === 'interrupted') {
       throw new ProblemError(
@@ -242,24 +263,25 @@ export async function readLog(
       person.workLog,
       person.github,
     );
-    const shown =
+    const visible =
       subset.status === 'selected'
-        ? new Set(
-            (await readDirectory(subset.dir, person.github)).records.map(
-              (record) => record.key,
-            ),
-          )
-        : null;
+        ? (await readDirectory(subset.dir, person.github)).records
+        : records;
+    // A review counts once in each quarter, and a filter can hold only one
+    const inQuarter = (record: Omit<LogRecord, 'hidden'>) =>
+      `${quarterOf(record.date)} ${record.key}`;
+    const shown = new Set(visible.map(inQuarter));
     return {
-      records: records
-        .map((record) => ({
-          ...record,
-          hidden: shown !== null && !shown.has(record.key),
-        }))
-        .sort(
-          (a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key),
-        ),
+      records: [
+        ...visible.map((record) => ({ ...record, hidden: false })),
+        ...records
+          .filter((record) => !shown.has(inQuarter(record)))
+          .map((record) => ({ ...record, hidden: true })),
+      ].sort(
+        (a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key),
+      ),
       unreadable,
+      filter,
     };
   } catch (error) {
     if (error instanceof ProblemError) throw error;

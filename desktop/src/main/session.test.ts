@@ -1,7 +1,9 @@
 import {
   mkdirSync,
   readdirSync,
+  chmodSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,6 +23,7 @@ import { type Ask, Session } from './session';
 
 const JOSS = 'report:team/joss-pell';
 const MARA = 'own:mine';
+const CHECKOUT = 'slack|T0ACORN/C0CHECKOUT';
 
 let ws: Workspace;
 beforeEach(() => {
@@ -50,8 +53,8 @@ const contents = (dir: string) =>
     .map((path) => [path, readFileSync(path, 'utf-8')]);
 
 const placeOf = (snapshot: Snapshot, title: string) => {
-  const place = snapshot.records.find((r) => r.title.startsWith(title))?.place;
-  return snapshot.projects.find((p) => p.id === place)?.name ?? place;
+  const id = snapshot.records.find((r) => r.title.startsWith(title))?.project;
+  return snapshot.projects.find((p) => p.id === id)?.name ?? id;
 };
 const keyOf = (snapshot: Snapshot, title: string) =>
   snapshot.records.find((r) => r.title.startsWith(title))!.key;
@@ -120,6 +123,33 @@ describe('reading a log', () => {
     expect(session.preview('new').lines).toEqual([]);
   });
 
+  it('takes the saved filter as the snapshot it is', async () => {
+    addReview(join(ws.mine, 'filtered'), 9, 'Old title', [
+      '2026-06-01T10:00:00Z',
+    ]);
+    addReview(ws.mine, 9, 'New title', [
+      '2026-06-01T10:00:00Z',
+      '2026-07-02T10:00:00Z',
+    ]);
+    const session = new Session(byTopic);
+    await session.open(MARA, '2026-Q3');
+    expect(session.preview('new').lines).toEqual([]);
+    await session.open(MARA, '2026-Q2');
+    expect(session.preview('new').lines).toEqual([
+      '1 | review | shop | 2026-06-01 | Old title',
+    ]);
+  });
+
+  it('starts with somebody who has work when the first log is empty', async () => {
+    rmSync(ws.mine, { recursive: true });
+    addChange(ws.joss, 1, 'Joss adds payments');
+    const session = new Session(byTopic);
+    expect((await session.open()).personId).toBe(JOSS);
+    await expect(session.open(MARA)).rejects.toMatchObject({
+      problem: { title: 'mara’s log is empty' },
+    });
+  });
+
   it('counts the files it could not read', async () => {
     writeFileSync(
       join(ws.mine, 'pull-requests/acorn/shop/2026-07-01_8.md'),
@@ -170,13 +200,73 @@ describe('what goes to the agent', () => {
     await session.open();
     expect(JSON.stringify(session.preview('new'))).toContain('queue is empty');
 
-    session.edit({ type: 'tick', place: 'slack|#checkout', on: false });
+    session.edit({ type: 'tick', place: CHECKOUT, on: false });
 
     for (const mode of ['new', 'all'] as const) {
       const text = JSON.stringify(session.preview(mode));
       expect(text).toContain('Print receipts twice');
       expect(text).not.toContain('queue is empty');
     }
+  });
+});
+
+describe('nothing goes out', () => {
+  const never: Ask = () => Promise.reject(new Error('It was sent'));
+
+  it('that was unticked after the preview', async () => {
+    const session = new Session(never);
+    await session.open();
+    const { id } = session.preview('new');
+    session.edit({ type: 'tick', place: CHECKOUT, on: false });
+    await expect(session.sort(id, 'codex')).rejects.toMatchObject({
+      problem: { title: 'The list has changed' },
+    });
+  });
+
+  it('that a filter saved in the meantime leaves out', async () => {
+    addChange(ws.mine, 5, 'From spring', { date: '2026-05-01T10:00:00Z' });
+    const session = new Session(never);
+    await session.open(MARA, '2026-Q3');
+    const { id } = session.preview('new');
+    mkdirSync(join(ws.mine, 'filtered'));
+    await expect(session.sort(id, 'codex')).rejects.toMatchObject({
+      problem: { title: 'Your saved filter has changed' },
+    });
+    await session.open(MARA, '2026-Q2');
+    expect(session.preview('new').lines).toEqual([]);
+  });
+
+  it('of an unticked title that a project was named after', async () => {
+    addMessage(ws.mine, 2, 'Redwood acquisition');
+    const session = new Session((_agent, text) =>
+      Promise.resolve(
+        JSON.stringify({
+          projects: [
+            { name: 'Redwood acquisition', records: numbers(text, '|') },
+          ],
+        }),
+      ),
+    );
+    await session.open();
+    await sortWith(session);
+    session.edit({ type: 'tick', place: 'slack', on: false });
+    addChange(ws.mine, 4, 'Refund a card');
+    await session.open();
+    const request = JSON.stringify(session.preview('new'));
+    expect(request).toContain('Add split payments');
+    expect(request).not.toContain('Redwood');
+  });
+
+  it('from an unticked channel that has a new name', async () => {
+    const session = new Session(never);
+    await session.open();
+    session.edit({ type: 'tick', place: CHECKOUT, on: false });
+    addMessage(ws.mine, 1, 'The receipt queue is empty', {
+      channel: 'payments',
+      channelId: 'C0CHECKOUT',
+    });
+    await session.open();
+    expect(JSON.stringify(session.preview('new'))).not.toContain('queue');
   });
 });
 
@@ -196,7 +286,7 @@ describe('an answer', () => {
     await session.open();
     const { snapshot, unclear } = await sortWith(session);
     // The second is named twice and the fourth is in a project that isn't there
-    expect(snapshot.records.map((r) => r.place)).toEqual([
+    expect(snapshot.records.map((r) => r.project)).toEqual([
       'p1',
       null,
       'routine',
@@ -332,13 +422,35 @@ describe('what the person decided', () => {
     expect(placeOf(await session.open(MARA), 'Add split')).toBe('Mine');
   });
 
+  it('is not lost when a suggestion cannot be saved', async () => {
+    const session = new Session(byTopic);
+    await session.open();
+    await sortWith(session);
+    const resort = new Session(
+      answer({ projects: [{ name: 'All', records: [1, 2, 3, 4] }] }),
+    );
+    await resort.open();
+    await sortWith(resort, 'all');
+    const dir = join(ws.root, 'profiles/mine/desktop');
+    chmodSync(dir, 0o500);
+    expect(() => resort.settle(true)).toThrow('couldn’t be saved');
+    chmodSync(dir, 0o700);
+    expect(placeOf(resort.settle(true), 'Retry')).toBe('All');
+  });
+
   it('is never replaced by an empty start when it cannot be read', async () => {
+    const session = new Session(byTopic);
+    await session.open();
     const file = join(ws.root, 'profiles/mine/desktop/2026-Q3.json');
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(file, '{"version":2}');
-    await expect(new Session(byTopic).open()).rejects.toMatchObject({
+    await expect(session.open()).rejects.toMatchObject({
       problem: { title: 'Your projects couldn’t be read' },
     });
+    // The window still shows what it had, and lets go of nothing
+    expect(() =>
+      session.edit({ type: 'tick', place: 'github', on: false }),
+    ).toThrow('couldn’t be read');
     expect(readFileSync(file, 'utf-8')).toBe('{"version":2}');
   });
 });

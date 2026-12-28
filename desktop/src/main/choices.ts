@@ -35,7 +35,7 @@ const ChoicesSchema = z.strictObject({
   placed: z.record(z.string(), z.string().nullable()),
   /** Records the person put where they are */
   moved: z.array(z.string()),
-  /** Unticked sources and places */
+  /** Unticked sources, and places by their lasting identity */
   off: z.array(z.string()),
 });
 export type Choices = z.infer<typeof ChoicesSchema>;
@@ -84,12 +84,16 @@ export function loadChoices(
   }
 }
 
-/** Replace the file in one step, so a crash leaves the old one */
+/**
+ * Replace the file in one step, so a crash leaves the old one. One that has
+ * been damaged since it was read is left as it is.
+ */
 export function saveChoices(
   person: Pick<Person, 'choicesDir'>,
   period: string,
   choices: Choices,
 ): void {
+  loadChoices(person, period);
   const file = fileFor(person, period);
   const draft = `${file}.${process.pid}.tmp`;
   try {

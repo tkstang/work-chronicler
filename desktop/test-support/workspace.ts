@@ -79,9 +79,13 @@ export function addMessage(
   workLog: string,
   number: number,
   text: string,
-  { channel = 'checkout', date = '2026-08-03T09:00:00Z' } = {},
+  {
+    channel = 'checkout',
+    channelId = `C0${channel.toUpperCase()}`,
+    date = '2026-08-03T09:00:00Z',
+  } = {},
 ): void {
-  const sourceId = `C0${channel.toUpperCase()}/${number}`;
+  const sourceId = `${channelId}/${number}`;
   const hash = createHash('sha256')
     .update(JSON.stringify(['message', 'slack', 'T0ACORN', sourceId]))
     .digest('hex')
@@ -99,7 +103,7 @@ export function addMessage(
       subject: { kind: 'ic' },
       attribution: { status: 'verified', authorId: 'U0MARA' },
       message: {
-        container: { id: `C0${channel.toUpperCase()}`, name: channel },
+        container: { id: channelId, name: channel },
       },
     },
     text,

@@ -77,7 +77,7 @@ export function SortPane({
   chooseAgent: (agent: AgentName) => void;
   lookAgain: () => void;
   running: boolean;
-  sort: (previewId: string) => void;
+  sort: (previewId: string, agent: AgentName) => void;
   cancel: () => void;
   busy: boolean;
 }) {
@@ -126,7 +126,7 @@ export function SortPane({
             ? problem.detail
             : lines === 0
               ? 'Nothing. Everything that’s ticked is sorted.'
-              : `${count(lines, 'line')}, and the instructions. To keep a repository or channel out, untick it on the left.`}
+              : `${count(lines, 'line')}, and the instructions. To keep a repository or channel out, untick it on the left. That holds for this quarter.`}
         </p>
         {sorted && (
           <p {...stylex.props(styles.dim)}>
@@ -195,7 +195,7 @@ export function SortPane({
                   <Button
                     primary
                     disabled={!preview || lines === 0 || busy}
-                    onClick={() => preview && sort(preview.id)}
+                    onClick={() => preview && sort(preview.id, agent.name)}
                   >
                     Sort into projects
                   </Button>

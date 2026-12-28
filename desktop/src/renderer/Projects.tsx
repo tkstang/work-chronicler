@@ -42,11 +42,11 @@ export function toRows(snapshot: Snapshot): Row[] {
     const id =
       record.status === 'hidden'
         ? HIDDEN
-        : record.place === undefined
+        : record.project === undefined
           ? record.status === 'off'
             ? OUT
             : UNSORTED
-          : (record.place ?? NONE);
+          : (record.project ?? NONE);
     (rows.get(id) ?? rows.get(NONE)!).records.push(record);
   }
   return [...rows.values()].filter((r) => r.isProject || r.records.length > 0);
@@ -105,20 +105,20 @@ export function Projects({
     weeks: perWeek(row.records, start),
   }));
   const max = Math.max(1, ...withWeeks.flatMap((r) => r.weeks));
-  const isMine = (row: Row) => {
-    const own = row.records.filter((r) => r.kind === 'change').length;
+  const isDelivered = (row: Row) => {
+    const done = row.records.filter((r) => r.done).length;
     const reviews = row.records.filter((r) => r.kind === 'review').length;
-    return own > 0 && own >= reviews;
+    return done > 0 && done >= reviews;
   };
   const size = (a: Row, b: Row) => b.records.length - a.records.length;
   const groups = [
     {
       title: 'Delivered',
-      rows: withWeeks.filter((r) => r.isProject && isMine(r)).sort(size),
+      rows: withWeeks.filter((r) => r.isProject && isDelivered(r)).sort(size),
     },
     {
-      title: 'Mostly reviewed or helped',
-      rows: withWeeks.filter((r) => r.isProject && !isMine(r)).sort(size),
+      title: 'Reviewed, helped or still open',
+      rows: withWeeks.filter((r) => r.isProject && !isDelivered(r)).sort(size),
     },
     { title: 'Everything else', rows: withWeeks.filter((r) => !r.isProject) },
   ].filter((g) => g.rows.length > 0);

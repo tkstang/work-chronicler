@@ -84,6 +84,7 @@ export function ProjectPane({
             {...stylex.props(styles.form)}
             onSubmit={(e) => {
               e.preventDefault();
+              if (disabled) return;
               edit({ type: 'rename', id: row.id, name });
               setName(null);
             }}
@@ -100,7 +101,7 @@ export function ProjectPane({
                 }}
               />
             </div>
-            <Button type="submit" primary disabled={!name.trim()}>
+            <Button type="submit" primary disabled={disabled || !name.trim()}>
               Save
             </Button>
             <Button onClick={() => setName(null)}>Cancel</Button>
