@@ -125,7 +125,9 @@ function about(
 }
 
 const QUESTIONS = 'questions';
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** What saving makes of it: a sentence is one line, questions keep theirs */
+const asSaved = (id: string, text: string) =>
+  (id === QUESTIONS ? text : text.replace(/\s+/g, ' ')).trim();
 
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -285,7 +287,7 @@ export function App() {
     })),
   ].filter(({ id, saved }) => {
     const text = typed[field(id)];
-    return text !== undefined && oneLine(text) !== oneLine(saved);
+    return text !== undefined && asSaved(id, text) !== saved;
   });
   const agent = chosenAgent(agents);
   const nothing = !snapshot.records.some((r) => r.inFolder);
@@ -363,7 +365,7 @@ export function App() {
         <div {...stylex.props(styles.controls)}>
           {snapshot.canUndo && (
             <Button
-              disabled={busy}
+              disabled={busy || running === 'write'}
               onClick={async () => take(await window.chronicler.undo())}
             >
               Undo

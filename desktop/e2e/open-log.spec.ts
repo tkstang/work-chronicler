@@ -359,8 +359,14 @@ test('writes a draft, and looks before it sends anything new', async () => {
   );
   await button('Save questions').click();
   await expect(button('Save questions')).toBeHidden();
+  // A line break is a change too
+  await page.getByLabel('Questions to answer').fill('What\nwent well?');
+  await expect(button('Write draft')).toBeDisabled();
+  await button('Save questions').click();
+  await expect(button('Save questions')).toBeHidden();
   await button('Write draft').click();
   await expect(button('What gets sorted')).toBeDisabled();
+  await expect(button('Undo')).toBeDisabled();
   await button('Stop').click();
   await expect(page.getByText('Stopped. No draft was saved.')).toBeVisible();
   await expect(tab(/Drafts/)).toBeHidden();
