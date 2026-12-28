@@ -1,6 +1,6 @@
-import type { RecordKind, Source, ViewRecord } from '../shared/types';
+import type { Counts, RecordKind, Source, ViewRecord } from '../shared/types';
 
-const KINDS: Record<RecordKind, [string, string]> = {
+export const KINDS: Record<RecordKind, [string, string]> = {
   change: ['change', 'changes'],
   review: ['review', 'reviews'],
   ticket: ['ticket', 'tickets'],
@@ -22,12 +22,18 @@ export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** "131 changes, 14 reviews" */
-export function summarize(records: ViewRecord[]): string {
+export const summarize = (records: ViewRecord[]): string =>
+  inWords(
+    records.reduce<Counts>(
+      (sum, { kind }) => ({ ...sum, [kind]: (sum[kind] ?? 0) + 1 }),
+      {},
+    ),
+  );
+
+/** The same from the numbers alone */
+export function inWords(counts: Counts): string {
   return (Object.keys(KINDS) as RecordKind[])
-    .map((kind) => ({
-      kind,
-      n: records.filter((r) => r.kind === kind).length,
-    }))
+    .map((kind) => ({ kind, n: counts[kind] ?? 0 }))
     .filter(({ n }) => n > 0)
     .map(({ kind, n }) => count(n, ...KINDS[kind]))
     .join(', ');

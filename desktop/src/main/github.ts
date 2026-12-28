@@ -137,6 +137,7 @@ export async function findWork(
   octokit: Octokit,
   login: string,
   quarter: Quarter,
+  wanted: { reviews: boolean },
 ): Promise<FoundWork> {
   const problems: string[] = [];
   octokit.hook.after('request', ({ headers }) => {
@@ -165,14 +166,15 @@ export async function findWork(
     );
   const reviews = new Map<string, SearchItem>();
   // A review updates its pull request, so none in the quarter is older
-  await searchPullRequests(
-    octokit,
-    `is:pr reviewed-by:${login} -author:${login}`,
-    { by: 'updated', from: quarter.start, to: null },
-    today,
-    reviews,
-    problems,
-  );
+  if (wanted.reviews)
+    await searchPullRequests(
+      octokit,
+      `is:pr reviewed-by:${login} -author:${login}`,
+      { by: 'updated', from: quarter.start, to: null },
+      today,
+      reviews,
+      problems,
+    );
   const items = (kind: FoundItem['kind'], found: Map<string, SearchItem>) =>
     [...found.values()].flatMap((item) => {
       const place = parseRepository(item);
@@ -345,7 +347,7 @@ export async function readWork({
   logged: Logged;
   workLog: string;
   signal: AbortSignal;
-  progress: (now: ReadProgress) => void;
+  progress: (now: Omit<ReadProgress, 'source'>) => void;
 }): Promise<number> {
   const numbered = (owner: string, repo: string, number: number) =>
     `${nameOf(owner, repo)}#${number}`;
@@ -367,19 +369,17 @@ export async function readWork({
       Math.min(Date.now(), new Date(`${quarter.end}T23:59:59.999Z`).getTime()),
     ),
   };
-  const repos = new Map<string, number>();
-  const now: ReadProgress = {
+  const places = new Map<string, number>();
+  const now: Omit<ReadProgress, 'source'> = {
     done: 0,
     total: items.length,
-    changes: 0,
-    reviews: 0,
-    repos: [],
+    counts: {},
+    places: [],
   };
   const count = (kind: FoundItem['kind'], where: string) => {
-    if (kind === 'change') now.changes += 1;
-    else now.reviews += 1;
-    repos.set(where, (repos.get(where) ?? 0) + 1);
-    now.repos = [...repos].sort(([, a], [, b]) => b - a);
+    now.counts = { ...now.counts, [kind]: (now.counts[kind] ?? 0) + 1 };
+    places.set(where, (places.get(where) ?? 0) + 1);
+    now.places = [...places].sort(([, a], [, b]) => b - a);
   };
   let missed = 0;
   progress(now);

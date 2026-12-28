@@ -173,16 +173,18 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   handle('start', (person) => setup.start(Id.optional().parse(person)));
-  handle('connect', (token, person) =>
-    setup.connect(Id.parse(token), Id.optional().parse(person)),
+  handle('connect-github', (token, person) =>
+    setup.connectGitHub(Id.parse(token), Id.optional().parse(person)),
   );
   const Quarter = z.string().regex(/^\d{4}-Q[1-4]$/);
   handle('look', (quarter, person) =>
     setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
   );
-  handle('read', (quarter, add, person) =>
+  const Source = z.enum(['github']);
+  handle('read', (source, quarter, add, person) =>
     setup
       .read(
+        Source.parse(source),
         Quarter.parse(quarter),
         z.array(Id).max(1000).parse(add),
         (now) => {

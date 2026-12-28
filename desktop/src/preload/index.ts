@@ -4,10 +4,11 @@ import type { Bridge, ReadProgress } from '../shared/types';
 
 const bridge: Bridge = {
   start: (person) => ipcRenderer.invoke('start', person),
-  connect: (token, person) => ipcRenderer.invoke('connect', token, person),
+  connectGitHub: (token, person) =>
+    ipcRenderer.invoke('connect-github', token, person),
   look: (quarter, person) => ipcRenderer.invoke('look', quarter, person),
-  read: (quarter, add, person) =>
-    ipcRenderer.invoke('read', quarter, add, person),
+  read: (source, quarter, add, person) =>
+    ipcRenderer.invoke('read', source, quarter, add, person),
   stopReading: () => ipcRenderer.invoke('stop-reading'),
   onProgress: (listen) => {
     const heard = (_event: unknown, now: ReadProgress) => listen(now);

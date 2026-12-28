@@ -176,13 +176,22 @@ export interface SortResult {
   unclear: number;
 }
 
+/** The sources the app reads itself */
+export type ReadSource = 'github';
+
 /** What there is to read work with, before anything is read */
 export interface Start {
-  /** Whose work is read: the profile's GitHub name, or the token's */
-  login: string | null;
-  connected: boolean;
-  /** The GitHub accounts in the settings, and how much of each */
-  places: string[];
+  /** Null when there is no profile yet */
+  name: string | null;
+  /** Somebody who reports to the person using the app */
+  report: boolean;
+  github: {
+    /** Whose work is read: the profile's GitHub name, or the token's */
+    login: string | null;
+    connected: boolean;
+    /** The accounts in the settings, and how much of each */
+    places: string[];
+  };
   quarters: { id: string; label: string; months: string }[];
   suggested: string;
   /** Where the logs are kept */
@@ -200,19 +209,22 @@ export interface Place {
   known: boolean;
 }
 
+/** How many records there are of each kind */
+export type Counts = Partial<Record<RecordKind, number>>;
+
 export interface ReadProgress {
+  source: ReadSource;
   done: number;
   total: number;
-  changes: number;
-  reviews: number;
-  /** Most first */
-  repos: [name: string, count: number][];
+  counts: Counts;
+  /** Repositories, projects or channels, most first */
+  places: [name: string, count: number][];
 }
 
 export interface ReadResult {
+  source: ReadSource;
   personId: string;
-  changes: number;
-  reviews: number;
+  counts: Counts;
   missed: number;
   problems: string[];
   /** The command line's saved filter leaves out what it hasn't seen */
@@ -244,7 +256,7 @@ export interface Bridge {
   /** Leave out the person for the one the command line works on */
   start(personId?: string): Promise<Reply<Start>>;
   /** Check a token with GitHub and keep it. It is never given back. */
-  connect(token: string, personId?: string): Promise<Reply<Start>>;
+  connectGitHub(token: string, personId?: string): Promise<Reply<Start>>;
   /** Where the person worked in a quarter */
   look(
     quarter: string,
@@ -252,6 +264,7 @@ export interface Bridge {
   ): Promise<Reply<{ places: Place[]; problems: string[] }>>;
   /** Read a quarter into the log, from the places in the settings and `add` */
   read(
+    source: ReadSource,
     quarter: string,
     add: string[],
     personId?: string,

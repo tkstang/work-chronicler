@@ -88,7 +88,7 @@ export function Settings({
           <p {...stylex.props(styles.wide, styles.warn)}>
             {problem.title}. {problem.detail}
           </p>
-        ) : start && (!start.connected || replacing) ? (
+        ) : start && (!start.github.connected || replacing) ? (
           <div {...stylex.props(styles.wide)}>
             <TokenForm
               personId={personId}
@@ -105,11 +105,12 @@ export function Settings({
             <>
               <div>
                 <p>
-                  There’s a token{start.login && ` for ${start.login}’s work`}
+                  There’s a token
+                  {start.github.login && ` for ${start.github.login}’s work`}
                 </p>
                 <p {...stylex.props(styles.dim)}>
-                  {start.places.length > 0
-                    ? `Reads from ${start.places.join(', ')}`
+                  {start.github.places.length > 0
+                    ? `Reads from ${start.github.places.join(', ')}`
                     : 'No places are chosen yet'}
                 </p>
               </div>

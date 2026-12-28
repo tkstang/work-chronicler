@@ -10,12 +10,12 @@ import { join } from 'node:path';
 
 import { toCliError } from '@cli/errors';
 import {
-  buildReportConfig,
   getReportById,
   loadManagerConfigForFetch,
   resolveReportIds,
   resolveReportOutputDir,
 } from '@commands/fetch/fetch-manager.utils';
+import { buildReportConfig } from '@core/config/report-config';
 import { RateLimitError } from '@core/github/errors';
 import {
   DIRECTORIES,
