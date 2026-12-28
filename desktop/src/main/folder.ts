@@ -89,25 +89,44 @@ export function findGaps(
   return gaps;
 }
 
+const wordsIn = (record: LogRecord | { name: string }): string[] =>
+  ('name' in record
+    ? record.name
+    : `${record.title} ${record.text} ${record.where}`
+  )
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+
 /**
- * Projects whose name may repeat something that was left out: the agent
- * named them after records that aren't all in any more. Only those that
- * still have something in the folder. No wording can show
- * that a name is safe, so only the person can.
+ * Projects whose name may repeat something that was left out. The agent
+ * named them after records that aren't all in any more, or with a word that
+ * is now only in records that are out: it saw everything it was sent, not
+ * just what it put in the project. Only the person can say the name is fine.
  */
 export function findUnnamed(records: LogRecord[], choices: Choices): string[] {
-  const inside = new Set(records.filter(mayGo(choices)).map((r) => r.key));
-  const used = new Set([...inside].map((key) => choices.placed[key]));
+  const goes = mayGo(choices);
+  const inside = new Set<string>();
+  const used = new Set<string | null | undefined>();
+  const still = new Set<string>();
+  const gone = new Set<string>();
+  for (const record of records) {
+    const place = choices.placed[record.key];
+    if (goes(record)) {
+      inside.add(record.key);
+      used.add(place);
+      for (const word of wordsIn(record)) still.add(word);
+    } else if (place !== undefined) {
+      for (const word of wordsIn(record)) gone.add(word);
+    }
+  }
   return choices.projects
-    .filter((project) => {
-      if (project.named || !used.has(project.id)) return false;
-      const from =
-        project.from ??
-        Object.keys(choices.placed).filter(
-          (key) => choices.placed[key] === project.id,
-        );
-      return from.some((key) => !inside.has(key));
-    })
+    .filter(
+      (project) =>
+        !project.named &&
+        used.has(project.id) &&
+        (project.from?.some((key) => !inside.has(key)) ||
+          wordsIn(project).some((word) => gone.has(word) && !still.has(word))),
+    )
     .map((project) => project.id);
 }
 
@@ -147,8 +166,9 @@ function namedIn(record: LogRecord): Set<string> {
   return names;
 }
 
-/** Shorter titles than this are ordinary words */
+/** Shorter titles and messages than this are ordinary words */
 const MIN_TITLE = 6;
+const MIN_MESSAGE = 20;
 
 /**
  * Records in the folder that name one that isn't in it, by number, address
@@ -176,15 +196,23 @@ export function findMentions(
     text: `${record.title} ${record.text}`.toLowerCase(),
   }));
   const all = inside.map((r) => r.text).join('\n');
-  const titles = new Map<string, string>();
+  const titles = new Map<string, string[]>();
   for (const { kind, title } of gone) {
-    if (kind === 'message') continue;
-    // A ticket's title starts with its key, which has been looked for
-    const words = (kind === 'ticket' ? title.replace(/^\S+ /, '') : title)
+    const words = (
+      kind === 'ticket'
+        ? // It starts with the key, which has been looked for
+          title.replace(/^\S+ /, '')
+        : title.replace(/…$/, '')
+    )
       .toLowerCase()
       .trim();
-    if (words.length >= MIN_TITLE && all.includes(words))
-      titles.set(words, title);
+    const same = titles.get(words);
+    if (same) same.push(title);
+    else if (
+      words.length >= (kind === 'message' ? MIN_MESSAGE : MIN_TITLE) &&
+      all.includes(words)
+    )
+      titles.set(words, [title]);
   }
 
   const mentions: { key: string; of: string }[] = [];
@@ -194,8 +222,8 @@ export function findMentions(
       const hit = own.has(name) ? undefined : byName.get(name);
       if (hit) of.add(hit.title);
     }
-    for (const [words, title] of titles)
-      if (text.includes(words)) of.add(title);
+    for (const [words, same] of titles)
+      if (text.includes(words)) for (const title of same) of.add(title);
     for (const title of of) mentions.push({ key: record.key, of: title });
   }
   return mentions;

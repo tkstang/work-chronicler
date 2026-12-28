@@ -57,6 +57,31 @@ const leaveOut = (session: Session, snapshot: Snapshot, title: string) =>
     keys: [keyOf(snapshot, title)],
     out: true,
   });
+/** Choices as the first version of the app saved them */
+function olderChoices(
+  projects: Record<string, string>,
+  placed: Record<number, string>,
+): void {
+  const dir = join(ws.root, 'profiles/mine/desktop');
+  mkdirSync(dir);
+  writeFileSync(
+    join(dir, '2026-Q3.json'),
+    JSON.stringify({
+      version: 1,
+      projects: Object.entries(projects).map(([id, name]) => ({
+        id,
+        name,
+        about: '',
+        kept: false,
+      })),
+      placed: Object.fromEntries(
+        Object.entries(placed).map(([n, id]) => [`change:acorn/shop#${n}`, id]),
+      ),
+      moved: [],
+      off: [],
+    }),
+  );
+}
 /** Everything that could still leave this Mac */
 const everything = (session: Session) =>
   JSON.stringify([
@@ -114,6 +139,8 @@ describe('what was left out', () => {
     addDocument(ws.mine, 'Plan for the redwood launch', 'Private');
     addReview(ws.mine, 7, 'Add a rounding helper', ['2026-07-20T10:00:00Z']);
     addTicket(ws.mine, 'SHOP-12', 'Round the tips');
+    addMessage(ws.mine, 1, 'The counters are not ready yet');
+    addDocument(ws.mine, 'Memo', '', { url: null });
     const names: [string, string][] = [
       ['Undo a change, #1', 'Blue Kite'],
       ['See https://github.com/Acorn/shop/pull/1/files.', 'Blue Kite'],
@@ -130,6 +157,11 @@ describe('what was left out', () => {
       ['acorn/shop#7 is ready', 'Add a rounding helper'],
       ['Can somebody round the tips', 'SHOP-12 Round the tips'],
       ['Done with SHOP-12', 'SHOP-12 Round the tips'],
+      [
+        'Mara said: the counters are not ready yet',
+        'The counters are not ready yet',
+      ],
+      ['Notes in https://docs.google.com/document/d/doc-4/edit', 'Memo'],
     ];
     names.forEach(([title], i) => addChange(ws.mine, 100 + i, title));
     addChange(ws.mine, 200, 'Same number elsewhere, #1', { repo: 'other' });
@@ -140,7 +172,13 @@ describe('what was left out', () => {
     const snapshot = await session.open();
     expect(snapshot.mentions).toHaveLength(1);
 
-    for (const title of ['Plan for', 'Add a rounding', 'SHOP-12 Round'])
+    for (const title of [
+      'Plan for',
+      'Add a rounding',
+      'SHOP-12 Round',
+      'The counters',
+      'Memo',
+    ])
       leaveOut(session, snapshot, title);
     const { records, mentions } = session.edit({
       type: 'leave-out',
@@ -170,6 +208,30 @@ describe('what was left out', () => {
 
     session.edit({ type: 'rename', id: 'p1', name: 'Red Fox' });
     expect(session.folder().at(-1)?.path).toBe('evidence/red-fox.md');
+  });
+
+  it('is not in a name the agent took from work it put elsewhere', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Redwood is live');
+    const session = await sorted({ 'Redwood payments': 'Split' });
+    const snapshot = await session.open();
+    expect(snapshot.unnamed).toEqual([]);
+    leaveOut(session, snapshot, 'Redwood');
+    expect(everything(session)).not.toMatch(/redwood/i);
+  });
+
+  it('is not in a name from before the app kept track, after a move', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Split cups for Redwood');
+    addChange(ws.mine, 3, 'Retry receipts for Redwood');
+    olderChoices(
+      { p1: 'Redwood', p2: 'Receipts' },
+      { 1: 'p1', 2: 'p1', 3: 'p2' },
+    );
+    const session = new Session(() => Promise.reject(new Error('never')));
+    const snapshot = await session.open();
+    session.edit({ type: 'move', key: keyOf(snapshot, 'cups'), to: 'p2' });
+    expect(leaveOut(session, snapshot, 'cups').unnamed).toEqual(['p1']);
   });
 
   it('counts as left out of a name after it moved', async () => {
@@ -290,6 +352,35 @@ In mara’s own words: I led it. Joss did tips.
     expect(text).toContain('[2400]');
   });
 
+  it('names every ticket with the same summary', async () => {
+    addTicket(ws.mine, 'SHOP-1', 'Add search');
+    addTicket(ws.mine, 'SHOP-2', 'Add search');
+    addChange(ws.mine, 1, 'Revert add search');
+    const session = new Session(() => Promise.reject(new Error('never')));
+    const { records } = await session.open();
+    const { mentions } = session.edit({
+      type: 'leave-out',
+      keys: records.filter((r) => r.kind === 'ticket').map((r) => r.key),
+      out: true,
+    });
+    expect(mentions.map((m) => m.of)).toEqual([
+      'SHOP-1 Add search',
+      'SHOP-2 Add search',
+    ]);
+  });
+
+  it('keeps what the person said when projects are merged', async () => {
+    addChange(ws.mine, 1, 'Split payments');
+    addChange(ws.mine, 2, 'Retry receipts');
+    const session = await sorted({ Payments: 'Split', Receipts: 'Retry' });
+    session.edit({ type: 'say', id: 'p1', text: 'I led this.' });
+    session.edit({ type: 'say', id: 'p2', text: 'Joss did that.' });
+    session.edit({ type: 'merge', from: 'p2', into: 'p1' });
+    expect(file(session, 'evidence/payments.md')).toContain(
+      'I led this. Joss did that.',
+    );
+  });
+
   it('keeps what the person said when everything is sorted again', async () => {
     addChange(ws.mine, 1, 'Split payments');
     addChange(ws.mine, 2, 'Retry receipts');
@@ -320,20 +411,7 @@ In mara’s own words: I led it. Joss did tips.
   it('opens choices from before there was a folder', async () => {
     addChange(ws.mine, 1, 'Split payments');
     addChange(ws.mine, 2, 'Bump lint');
-    mkdirSync(join(ws.root, 'profiles/mine/desktop'));
-    writeFileSync(
-      join(ws.root, 'profiles/mine/desktop/2026-Q3.json'),
-      JSON.stringify({
-        version: 1,
-        projects: [{ id: 'p1', name: 'Payments', about: '', kept: true }],
-        placed: {
-          'change:acorn/shop#1': 'p1',
-          'change:acorn/shop#2': 'routine',
-        },
-        moved: [],
-        off: [],
-      }),
-    );
+    olderChoices({ p1: 'Payments' }, { 1: 'p1', 2: 'routine' });
     const session = new Session(() => Promise.reject(new Error('never')));
     await session.open();
     expect(session.folder().map((f) => f.path)).toEqual([

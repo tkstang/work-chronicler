@@ -200,13 +200,13 @@ export class Session {
       if (!records.some((r) => r.key === key))
         throw new ProblemError('That record isn’t in this quarter');
       const placed = { ...choices.placed, [key]: to };
-      return {
+      return dropEmpty({
         ...choices,
+        projects,
         placed,
         moved: [...new Set([...choices.moved, key])],
         out: stayOut([key]),
-        projects: dropEmpty(projects, placed),
-      };
+      });
     };
     const change = (): Choices => {
       switch (edit.type) {
@@ -235,8 +235,12 @@ export class Session {
           project(edit.from);
           project(edit.into);
           if (edit.from === edit.into) return choices;
+          const { [edit.from]: also, ...said } = choices.said;
+          if (also)
+            said[edit.into] = [said[edit.into], also].filter(Boolean).join(' ');
           return {
             ...choices,
+            said,
             out: stayOut(
               Object.keys(choices.placed).filter(
                 (key) => choices.placed[key] === edit.from,
@@ -293,10 +297,6 @@ export class Session {
           return {
             ...choices,
             said,
-            // What they said is about this project, so sorting keeps it
-            projects: choices.projects.map((p) =>
-              p.id === edit.id && text ? { ...p, kept: true } : p,
-            ),
           };
         }
       }

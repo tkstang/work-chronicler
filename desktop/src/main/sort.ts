@@ -47,9 +47,12 @@ export function mayGo(choices: Choices): (record: LogRecord) => boolean {
     !rowsOut.has(rowOf(record.key, choices));
 }
 
-/** Projects that sorting everything again leaves as they are */
-const keptIds = (choices: Choices) =>
-  new Set(choices.projects.filter((p) => p.kept).map((p) => p.id));
+/**
+ * Projects that sorting everything again leaves as they are: the person
+ * named or merged them, or said what they did there
+ */
+const keptIds = ({ projects, said }: Pick<Choices, 'projects' | 'said'>) =>
+  new Set(projects.filter((p) => p.kept || said[p.id]).map((p) => p.id));
 
 /**
  * Build a request from nothing but what is still in: a record that is
@@ -74,12 +77,14 @@ export function buildRequest(
       : !moved.has(r.key) && !kept.has(choices.placed[r.key] ?? ''),
   );
   const existing = choices.projects
-    .filter((p) => mode === 'new' || p.kept || movedInto.has(p.id))
+    .filter((p) => mode === 'new' || kept.has(p.id) || movedInto.has(p.id))
     .map((project) => ({
       project,
       titles: sendable
         .filter((r) => choices.placed[r.key] === project.id)
-        .filter((r) => mode === 'new' || project.kept || moved.has(r.key))
+        .filter(
+          (r) => mode === 'new' || kept.has(project.id) || moved.has(r.key),
+        )
         .map((r) => r.title),
     }))
     .filter(({ titles }) => titles.length > 0);
@@ -204,8 +209,9 @@ export function applyAnswer(
     Object.entries(choices.placed).filter(([key]) => !sent.has(key)),
   );
   const stillUsed = new Set(Object.values(placed));
+  const kept = keptIds(choices);
   const projects = choices.projects.filter(
-    (p) => request.mode === 'new' || p.kept || stillUsed.has(p.id),
+    (p) => request.mode === 'new' || kept.has(p.id) || stillUsed.has(p.id),
   );
 
   const known = new Set(projects.map((p) => p.id));
@@ -259,16 +265,17 @@ export function applyAnswer(
     }
   }
   return {
-    choices: { ...choices, projects: dropEmpty(projects, placed), placed },
+    choices: dropEmpty({ ...choices, projects, placed }),
     unclear,
   };
 }
 
-/** Projects that hold something, or that the person named */
-export function dropEmpty(
-  projects: Choices['projects'],
-  placed: Choices['placed'],
-): Choices['projects'] {
-  const used = new Set(Object.values(placed));
-  return projects.filter((p) => p.kept || used.has(p.id));
+/** Only the projects that hold something, or that the person made theirs */
+export function dropEmpty(choices: Choices): Choices {
+  const used = new Set(Object.values(choices.placed));
+  const kept = keptIds(choices);
+  return {
+    ...choices,
+    projects: choices.projects.filter((p) => kept.has(p.id) || used.has(p.id)),
+  };
 }

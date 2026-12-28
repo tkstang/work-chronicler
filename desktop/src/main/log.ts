@@ -274,7 +274,12 @@ async function readDirectory(
         record.type === 'document'
           ? oneLine(record.document.title, MAX_TITLE)
           : oneLine(body, MAX_MESSAGE),
-      url: record.url,
+      // An import skill may leave out the address, but the ID gives it
+      url:
+        record.url ??
+        (record.source === 'google-docs'
+          ? `https://docs.google.com/document/d/${record.sourceId}`
+          : null),
       done: false,
       state: record.type === 'document' ? 'owned' : 'written',
       text: oneLine(body, MAX_TEXT[record.type]),

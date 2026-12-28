@@ -120,7 +120,10 @@ export function addDocument(
   workLog: string,
   title: string,
   text: string,
-  { read = '2026-10-01T00:00:00Z' } = {},
+  {
+    read = '2026-10-01T00:00:00Z',
+    url = `https://docs.example.com/d/doc-${title.length}/edit`,
+  }: { read?: string; url?: string | null } = {},
 ): void {
   const sourceId = `doc-${title.length}`;
   const hash = createHash('sha256')
@@ -135,7 +138,7 @@ export function addDocument(
       source: 'google-docs',
       sourceAccount: 'mara',
       sourceId,
-      url: `https://docs.example.com/d/${sourceId}/edit`,
+      url,
       occurredAt: '2026-08-20T09:00:00Z',
       capturedAt: read,
       subject: { kind: 'ic' },

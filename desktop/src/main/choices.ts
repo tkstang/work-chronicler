@@ -96,7 +96,14 @@ export function loadChoices(
     );
   }
   try {
-    return ChoicesSchema.parse(JSON.parse(text));
+    const choices = ChoicesSchema.parse(JSON.parse(text));
+    // Files from before there was a folder don't say what a project was named
+    // after. What is in it now is the closest there is.
+    for (const project of choices.projects)
+      project.from ??= Object.keys(choices.placed).filter(
+        (key) => choices.placed[key] === project.id,
+      );
+    return choices;
   } catch (error) {
     throw new ProblemError(
       'Your projects couldn’t be read',
