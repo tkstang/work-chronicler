@@ -225,36 +225,45 @@ export async function asStored(
     logged.set(name, known);
     known.numbers.add(prNumber);
   }
+  const has = ({ owner, repo }: FoundItem['storedAs'], number: number) =>
+    logged.get(nameOf(owner, repo))?.numbers.has(number) ?? false;
   const today = new Set(items.map(({ owner, repo }) => nameOf(owner, repo)));
-  /** Numbers in repositories the log doesn't have under today's name */
+  /** Numbers of what the log doesn't have under today's name */
   const unknown = new Set(
     items
-      .filter(({ owner, repo }) => !logged.has(nameOf(owner, repo)))
+      .filter((found) => !has(found, found.item.number))
       .map(({ item }) => item.number),
   );
-  const names = new Map<string, FoundItem['storedAs']>();
+  /** What the log calls a repository, by today's name */
+  const earlier = new Map<string, FoundItem['storedAs'][]>();
   for (const [name, { owner, repo, numbers }] of logged) {
-    if (today.has(name)) {
-      names.set(name, { owner, repo });
-      continue;
-    }
+    if (today.has(name)) continue;
     // Only one that has a record in common could bring it back
     if (![...numbers].some((number) => unknown.has(number))) continue;
     try {
       const { data } = await octokit.repos
         .get({ owner, repo })
         .catch(handleRateLimitError);
-      names.set(data.full_name.toLowerCase(), { owner, repo });
+      const now = data.full_name.toLowerCase();
+      earlier.set(now, [...(earlier.get(now) ?? []), { owner, repo }]);
     } catch (error) {
       // Gone, or out of this token's reach, so none of these is it
       if (!isAccessError(error) || (error as { status: number }).status === 401)
         throw error;
     }
   }
-  return items.map((found) => ({
-    ...found,
-    storedAs: names.get(nameOf(found.owner, found.repo)) ?? found.storedAs,
-  }));
+  return items.map((found) => {
+    const { number } = found.item;
+    const own = logged.get(nameOf(found.owner, found.repo));
+    const before = earlier.get(nameOf(found.owner, found.repo)) ?? [];
+    // The log can have both names, when it was read again after the renaming
+    const place = own?.numbers.has(number)
+      ? own
+      : (before.find((name) => has(name, number)) ?? own ?? before[0]);
+    return place
+      ? { ...found, storedAs: { owner: place.owner, repo: place.repo } }
+      : found;
+  });
 }
 
 /** Somebody else's work in this log would pass for this person's */
@@ -355,8 +364,17 @@ export async function readWork({
       return [numbered(org, repository, prNumber), file];
     }),
   );
-  const inLog = ({ storedAs, item }: FoundItem) =>
+  const named = ({ storedAs, item }: FoundItem) =>
     stored.get(numbered(storedAs.owner, storedAs.repo, item.number));
+  // To the minute: a log may have no seconds
+  const minute = (date: string) => date.slice(0, 'yyyy-mm-ddThh:mm'.length);
+  const inLog = (one: FoundItem) => {
+    const file = named(one);
+    return file &&
+      minute(file.frontmatter.createdAt) === minute(one.item.created_at)
+      ? file
+      : undefined;
+  };
   // One that was merged in a later quarter belongs there. In the log it has
   // to move there too.
   const items = found.filter((one) => isIn(quarter, one) || inLog(one));
@@ -418,7 +436,11 @@ export async function readWork({
           count(kind, where);
       } else {
         const have = inLog(one);
-        if (!have || !isCurrent(item, have)) {
+        // A new repository can have the name of one that was renamed. Its
+        // change must not replace the one the log has.
+        const taken = !have && named(one) !== undefined;
+        if (taken) missed += 1;
+        else if (!have || !isCurrent(item, have)) {
           const { data } = await octokit.pulls
             .get({ owner, repo, pull_number: item.number })
             .catch(handleRateLimitError);
@@ -441,7 +463,7 @@ export async function readWork({
             data.body ?? '',
           );
         }
-        if (isIn(quarter, one)) count(kind, where);
+        if (!taken && isIn(quarter, one)) count(kind, where);
       }
     } catch (error) {
       const { status, response, code } = error as {

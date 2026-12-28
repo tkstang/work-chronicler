@@ -373,6 +373,44 @@ describe('a log that is there', () => {
     ]);
   });
 
+  it('keeps it out when newer work was read under the new name first', async () => {
+    github.pulls = [{ number: 1, title: 'Project Redwood' }];
+    await setup.connect(TOKEN);
+    await read();
+    const session = new Session(() => Promise.reject(new Error('no agent')));
+    const { records } = await session.open(undefined, Q3);
+    session.edit({
+      type: 'leave-out',
+      keys: records.map((r) => r.key),
+      out: true,
+    });
+
+    const later = '2026-10-15T12:00:00Z';
+    github.pulls = [
+      { number: 1, title: 'Project Redwood', repo: 'store' },
+      { number: 2, title: 'Since then', repo: 'store', created: later },
+    ];
+    github.renamed = { 'acorn/shop': 'acorn/store' };
+    await setup.read('2026-Q4', ['acorn'], () => {});
+    await read();
+    expect((await open()).records.map((r) => [r.where, r.out])).toEqual([
+      ['acorn/shop', true],
+    ]);
+  });
+
+  it('doesn’t replace a change with one from a new repository of that name', async () => {
+    github.pulls = [{ number: 1, title: 'The first shop' }];
+    await setup.connect(TOKEN);
+    await read();
+    github.pulls = [
+      { number: 1, title: 'Another shop', created: '2026-08-15T12:00:00Z' },
+    ];
+    expect(await read()).toMatchObject({ changes: 0, missed: 1 });
+    expect((await open()).records.map((r) => r.title)).toEqual([
+      'The first shop',
+    ]);
+  });
+
   it('doesn’t take one repository for another', async () => {
     const first = (repo: string) => ({
       number: 1,
