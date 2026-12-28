@@ -592,8 +592,8 @@ export class Session {
     const { person, log, records, period, unreadable } = this.current();
     const quarter = describeQuarter(period);
     return [
-      ...findGaps(log, records, choices, quarter, unreadable),
-      ...(choices.off.includes('github') ? [] : readGaps(person, quarter)),
+      ...findGaps(log, records, choices, quarter, unreadable, person.report),
+      ...readGaps(person, quarter, choices.off),
     ];
   }
 

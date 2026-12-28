@@ -2,16 +2,19 @@ import * as stylex from '@stylexjs/stylex';
 import { useCallback, useEffect, useState } from 'react';
 
 import type {
-  Place,
+  Counts,
   Problem,
   ReadProgress,
   ReadResult,
+  ReadSource,
+  RecordKind,
   Start,
 } from '../shared/types';
-import { TokenForm } from './Token';
+import { type CardProps, type Plan, styles as card, type Work } from './Card';
+import { GitHubCard } from './GitHubCard';
 import { color } from './tokens.stylex';
-import { Button, Check, Link, Select } from './ui';
-import { count } from './words';
+import { Button, Select } from './ui';
+import { KINDS, SOURCES } from './words';
 
 const styles = stylex.create({
   body: {
@@ -99,7 +102,7 @@ const HOW = [
   ],
 ];
 const THEN = [
-  ['New work joins your log.', 'What GitHub has changed is updated.'],
+  ['New work joins your log.', 'What has changed at its source is updated.'],
   ['You sort what is new.', 'It can join the projects you have.'],
   [
     'You look at it before the next draft.',
@@ -107,11 +110,17 @@ const THEN = [
   ],
 ];
 
-const list = new Intl.ListFormat('en-US');
+/** In the order they are read */
+const CARDS: [ReadSource, (props: CardProps) => React.ReactNode][] = [
+  ['github', GitHubCard],
+];
+
+const total = (counts: Counts) =>
+  Object.values(counts).reduce((sum, n) => sum + n, 0);
 
 /**
- * Connect GitHub and read a quarter from it: the first thing somebody
- * without a log sees, and the way back for anyone who has one.
+ * Connect the places work is in and read a quarter from them: the first thing
+ * somebody without a log sees, and the way back for anyone who has one.
  */
 export function GetWork({
   personId,
@@ -121,25 +130,34 @@ export function GetWork({
 }: {
   personId?: string;
   period?: string;
-  done: (period: string, result: ReadResult) => void;
+  /** Something came in. What went wrong with another source comes along. */
+  done: (period: string, results: ReadResult[], problems: Problem[]) => void;
   /** Without it there is no log to go back to */
   back?: (changed: boolean) => void;
 }) {
   const [start, setStart] = useState<Start | null>(null);
   const [quarter, setQuarter] = useState('');
-  const [found, setFound] = useState<Place[] | null>(null);
-  const [notes, setNotes] = useState<string[]>([]);
-  const [ticked, setTicked] = useState<string[]>([]);
+  const [work, setWork] = useState<Work>('idle');
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [state, setState] = useState<
-    'idle' | 'checking' | 'looking' | 'reading'
-  >('idle');
-  const [replacing, setReplacing] = useState(false);
+  const [problems, setProblems] = useState<
+    Partial<Record<ReadSource, Problem | null>>
+  >({});
+  const [plans, setPlans] = useState<Partial<Record<ReadSource, Plan>>>({});
+  const [progress, setProgress] = useState<ReadProgress[]>([]);
+  const [reading, setReading] = useState<ReadSource | null>(null);
   /** Something may have come in, also from a read that was stopped */
   const [changed, setChanged] = useState(false);
-  const [progress, setProgress] = useState<ReadProgress | null>(null);
 
-  useEffect(() => window.chronicler.onProgress(setProgress), []);
+  useEffect(
+    () =>
+      window.chronicler.onProgress((now) =>
+        setProgress((all) => [
+          ...all.filter(({ source }) => source !== now.source),
+          now,
+        ]),
+      ),
+    [],
+  );
   useEffect(() => {
     void window.chronicler.start(personId).then((reply) => {
       if (!reply.ok) return setProblem(reply.problem);
@@ -149,65 +167,85 @@ export function GetWork({
     });
   }, [personId, period]);
 
-  const look = useCallback(
-    async (when: string, first: boolean) => {
-      setState('looking');
-      setProblem(null);
-      setFound(null);
-      setProgress(null);
-      const reply = await window.chronicler.look(when, personId);
-      setState('idle');
-      if (!reply.ok) {
-        if (reply.problem.kind !== 'cancelled') setProblem(reply.problem);
-        return;
-      }
-      const { places, problems } = reply.value;
-      setFound(places);
-      setNotes(problems);
-      // Somebody who starts wants their work. Later on, a new place is new.
-      setTicked(first ? places.map((place) => place.id) : []);
-    },
-    [personId],
+  const setSourceProblem = useCallback(
+    (source: ReadSource, value: Problem | null) =>
+      setProblems((now) => ({ ...now, [source]: value })),
+    [],
+  );
+  const setPlan = useCallback(
+    (source: ReadSource, plan: Plan) =>
+      setPlans((now) => ({ ...now, [source]: plan })),
+    [],
   );
 
-  const months = start?.quarters.find((q) => q.id === quarter);
-  const when = months ? `${months.months} ${months.id.slice(0, 4)}` : '';
-  const fresh = found?.filter((place) => !place.known) ?? [];
-  const first = start?.places.length === 0;
-  const add = ticked.filter((id) => fresh.some((place) => place.id === id));
-  const busy = state !== 'idle';
+  const chosen = start?.quarters.find((q) => q.id === quarter);
+  const when = chosen ? `${chosen.months} ${chosen.id.slice(0, 4)}` : '';
+  const ready = CARDS.map(([source]) => source).filter(
+    (source) => plans[source]?.ready,
+  );
 
   const read = async () => {
-    setState('reading');
+    setWork('reading');
     setChanged(true);
     setProblem(null);
-    setProgress(null);
-    const reply = await window.chronicler.read(quarter, add, personId);
-    setState('idle');
-    if (reply.ok && reply.value.changes + reply.value.reviews > 0)
-      return done(quarter, reply.value);
-    setProblem(
-      reply.ok
-        ? {
-            kind: 'failed',
-            title:
-              reply.value.missed > 0
-                ? `${count(reply.value.missed, 'change or review', 'changes and reviews')} couldn’t be read`
-                : `Nothing was found for ${when}`,
-            detail: [
-              reply.value.missed > 0
-                ? 'Reading again may help. If it doesn’t, the token may not cover them.'
-                : 'If that’s wrong, the token may not cover the place your work is in.',
-              ...reply.value.problems,
-            ].join(' '),
-          }
-        : reply.problem,
-    );
+    setProblems({});
+    setProgress([]);
+    const results: ReadResult[] = [];
+    const failed: [ReadSource, Problem][] = [];
+    let stopped = false;
+    // One after the other: each holds the log while it writes
+    for (const source of ready) {
+      setReading(source);
+      const reply = await window.chronicler.read(
+        source,
+        quarter,
+        plans[source]?.add ?? [],
+        results[0]?.personId ?? personId,
+      );
+      if (reply.ok) results.push(reply.value);
+      else failed.push([source, reply.problem]);
+      stopped = !reply.ok && reply.problem.kind === 'cancelled';
+      if (stopped) break;
+    }
+    setReading(null);
+    setWork('idle');
+    if (!stopped && results.some(({ counts }) => total(counts) > 0))
+      return done(
+        quarter,
+        results,
+        failed.map(([, why]) => why),
+      );
+    setProblems(Object.fromEntries(failed));
+    const missed = results.reduce((sum, result) => sum + result.missed, 0);
+    if (!stopped && results.length > 0)
+      setProblem({
+        kind: 'failed',
+        title:
+          missed > 0
+            ? `${missed} found, but none could be read`
+            : `Nothing was found for ${when}`,
+        detail: [
+          missed > 0
+            ? 'Reading again may help. If it doesn’t, what you connected may not cover them.'
+            : 'If that’s wrong, what you connected may not cover the place your work is in.',
+          ...results.flatMap((result) => result.problems),
+        ].join(' '),
+      });
     // The profile may have been made by now
     const again = await window.chronicler.start(personId);
     if (again.ok) setStart(again.value);
-    setFound(null);
   };
+
+  const now = progress.find(({ source }) => source === reading);
+  const counts = progress.reduce<Counts>((sum, one) => {
+    for (const [kind, n] of Object.entries(one.counts) as [
+      RecordKind,
+      number,
+    ][])
+      sum[kind] = (sum[kind] ?? 0) + n;
+    return sum;
+  }, {});
+  const whose = start?.report ? `${start.name}’s` : 'your';
 
   return (
     <main {...stylex.props(styles.body)}>
@@ -217,26 +255,24 @@ export function GetWork({
             <h1 {...stylex.props(styles.h1)}>
               {back ? 'Get more work' : 'Where is your work?'}
             </h1>
-            <p {...stylex.props(styles.dim)}>
+            <p {...stylex.props(card.dim)}>
               {back
-                ? 'Whatever is new joins your log. Your projects, marks and drafts stay as they are.'
+                ? `Whatever is new joins ${whose} log. Projects, marks and drafts stay as they are.`
                 : 'Connect GitHub, and your changes and reviews are read into a log on this Mac.'}
             </p>
           </div>
           {start && (
             <>
-              <label {...stylex.props(styles.row)}>
+              <label {...stylex.props(card.row)}>
                 <span>From</span>
                 <Select
                   value={quarter}
-                  disabled={busy}
+                  disabled={work !== 'idle'}
                   onChange={(e) => {
                     setQuarter(e.target.value);
-                    setFound(null);
-                    setProgress(null);
+                    setProgress([]);
                     setProblem(null);
-                    if (start.connected && first)
-                      void look(e.target.value, true);
+                    setProblems({});
                   }}
                 >
                   {start.quarters.map((q) => (
@@ -246,101 +282,27 @@ export function GetWork({
                   ))}
                 </Select>
               </label>
-              <section aria-label="GitHub" {...stylex.props(styles.card)}>
-                <h2 {...stylex.props(styles.source)}>GitHub</h2>
-                {!start.connected || replacing || problem?.kind === 'token' ? (
-                  <TokenForm
-                    personId={personId}
-                    checking={state === 'checking'}
-                    setChecking={(on) => setState(on ? 'checking' : 'idle')}
-                    connected={(now) => {
-                      setReplacing(false);
-                      setStart(now);
-                      setProblem(null);
-                      if (now.places.length === 0) void look(quarter, true);
-                    }}
-                  />
-                ) : (
-                  <>
-                    <p>
-                      Connected{start.login && `, for ${start.login}’s work`}.
-                      {!first && ` Reads from ${list.format(start.places)}.`}
-                    </p>
-                    {state === 'looking' && (
-                      <p role="status" {...stylex.props(styles.dim)}>
-                        Looking for where you worked…
-                      </p>
-                    )}
-                    {found && (
-                      <div {...stylex.props(styles.list)}>
-                        <p>
-                          {fresh.length > 0
-                            ? `${first ? 'You worked' : 'You also worked'} here in ${when}. Tick what belongs in your log:`
-                            : `No ${first ? '' : 'other '}places were found for ${when}.`}
-                        </p>
-                        {fresh.map((place) => (
-                          <label key={place.id} {...stylex.props(styles.place)}>
-                            <Check
-                              checked={ticked.includes(place.id)}
-                              disabled={busy}
-                              onChange={(e) =>
-                                setTicked((now) =>
-                                  e.target.checked
-                                    ? [...now, place.id]
-                                    : now.filter((id) => id !== place.id),
-                                )
-                              }
-                            />
-                            <span>
-                              {place.id}{' '}
-                              <span {...stylex.props(styles.small)}>
-                                {[
-                                  !place.id.includes('/') &&
-                                    count(
-                                      place.repos,
-                                      'repository',
-                                      'repositories',
-                                    ),
-                                  place.changes > 0 &&
-                                    count(place.changes, 'change'),
-                                  // Only reading them shows whose quarter
-                                  // they were in
-                                  place.reviews > 0 && 'maybe reviews',
-                                ]
-                                  .filter(Boolean)
-                                  .join(', ')}
-                              </span>
-                            </span>
-                          </label>
-                        ))}
-                        {notes.map((note) => (
-                          <p key={note} {...stylex.props(styles.warn)}>
-                            {note}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                    {!busy && (
-                      <div {...stylex.props(styles.row)}>
-                        {(!found || fresh.length === 0) && (
-                          <Link onClick={() => look(quarter, first)}>
-                            {first
-                              ? 'Look again'
-                              : 'Look for work in other places'}
-                          </Link>
-                        )}
-                        <Link onClick={() => setReplacing(true)}>
-                          Use another token
-                        </Link>
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
+              {CARDS.map(([source, SourceCard]) => (
+                <Source
+                  key={source}
+                  source={source}
+                  card={SourceCard}
+                  setSourceProblem={setSourceProblem}
+                  setSourcePlan={setPlan}
+                  start={start}
+                  personId={personId}
+                  quarter={quarter}
+                  when={when}
+                  work={work}
+                  setWork={setWork}
+                  problem={problems[source] ?? null}
+                  setStart={setStart}
+                />
+              ))}
             </>
           )}
-          {problem && problem.kind !== 'token' && (
-            <p role="alert" {...stylex.props(styles.warn)}>
+          {problem && (
+            <p role="alert" {...stylex.props(card.warn)}>
               <strong>{problem.title}.</strong> {problem.detail}
             </p>
           )}
@@ -348,30 +310,29 @@ export function GetWork({
       </div>
       <section aria-label="What has arrived" {...stylex.props(styles.right)}>
         <div {...stylex.props(styles.arrived)}>
-          {progress && (state === 'reading' || progress.done > 0) ? (
+          {work === 'reading' || total(counts) > 0 ? (
             <>
               <h2 {...stylex.props(styles.h2)}>{when}</h2>
               <div {...stylex.props(styles.totals)}>
-                {(
-                  [
-                    [progress.changes, 'changes'],
-                    [progress.reviews, 'reviews'],
-                  ] as const
-                ).map(([n, word]) => (
-                  <div key={word}>
+                {(Object.keys(counts) as RecordKind[]).map((kind) => (
+                  <div key={kind}>
                     <div {...stylex.props(styles.total)}>
-                      {n.toLocaleString('en-US')}
+                      {counts[kind]?.toLocaleString('en-US')}
                     </div>
-                    <span {...stylex.props(styles.small)}>{word}</span>
+                    <span {...stylex.props(card.small)}>
+                      {KINDS[kind][counts[kind] === 1 ? 0 : 1]}
+                    </span>
                   </div>
                 ))}
               </div>
-              {progress.repos.map(([name, n]) => (
-                <div key={name} {...stylex.props(styles.item)}>
-                  <span {...stylex.props(styles.name)}>{name}</span>
-                  <span {...stylex.props(styles.dim)}>{n}</span>
-                </div>
-              ))}
+              {progress.map(({ source, places }) =>
+                places.map(([name, n]) => (
+                  <div key={`${source} ${name}`} {...stylex.props(styles.item)}>
+                    <span {...stylex.props(styles.name)}>{name}</span>
+                    <span {...stylex.props(card.dim)}>{n}</span>
+                  </div>
+                )),
+              )}
             </>
           ) : (
             <>
@@ -389,30 +350,29 @@ export function GetWork({
           )}
         </div>
         <div {...stylex.props(styles.foot)}>
-          {state === 'reading' ? (
+          {reading ? (
             <>
               <p role="status">
-                {progress
-                  ? `Reading ${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} from GitHub.`
-                  : 'Looking for your work on GitHub…'}{' '}
-                Nothing goes to an AI agent yet.
+                {now
+                  ? `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
+                  : `Looking for work in ${SOURCES[reading]}…`}
               </p>
               <progress
-                aria-label="Read from GitHub"
-                value={progress?.done}
-                max={progress?.total || undefined}
+                aria-label={`Read from ${SOURCES[reading]}`}
+                value={now?.done}
+                max={now?.total || undefined}
                 {...stylex.props(styles.bar)}
               />
             </>
           ) : (
-            <p {...stylex.props(styles.dim)}>
-              {start?.connected
-                ? 'This only reads from GitHub. Nothing goes to an AI agent yet.'
-                : 'Nothing is read until you connect GitHub.'}
+            <p {...stylex.props(card.dim)}>
+              {ready.length > 0
+                ? `This reads ${new Intl.ListFormat('en-US').format(ready.map((source) => SOURCES[source]))}. Nothing is sorted or written yet.`
+                : 'Nothing is read until you connect a place.'}
             </p>
           )}
-          <div {...stylex.props(styles.row)}>
-            {state === 'reading' || state === 'looking' ? (
+          <div {...stylex.props(card.row)}>
+            {reading || work === 'looking' ? (
               <Button onClick={() => window.chronicler.stopReading()}>
                 Stop
               </Button>
@@ -420,20 +380,17 @@ export function GetWork({
               <>
                 <Button
                   primary
-                  disabled={
-                    busy ||
-                    replacing ||
-                    !start?.connected ||
-                    problem?.kind === 'token' ||
-                    (first && add.length === 0)
-                  }
+                  disabled={work !== 'idle' || ready.length === 0}
                   onClick={read}
                 >
                   {back ? 'Read what’s new' : 'Start reading'}
                 </Button>
                 {back && (
-                  <Button disabled={busy} onClick={() => back(changed)}>
-                    Back to my work
+                  <Button
+                    disabled={work !== 'idle'}
+                    onClick={() => back(changed)}
+                  >
+                    Back to {start?.report ? 'the log' : 'my work'}
                   </Button>
                 )}
               </>
@@ -443,4 +400,28 @@ export function GetWork({
       </section>
     </main>
   );
+}
+
+/** Ties a card to its source, so that its callbacks stay the same */
+function Source({
+  source,
+  card: SourceCard,
+  setSourceProblem,
+  setSourcePlan,
+  ...props
+}: Omit<CardProps, 'setProblem' | 'setPlan'> & {
+  source: ReadSource;
+  card: (props: CardProps) => React.ReactNode;
+  setSourceProblem: (source: ReadSource, problem: Problem | null) => void;
+  setSourcePlan: (source: ReadSource, plan: Plan) => void;
+}) {
+  const setProblem = useCallback(
+    (problem: Problem | null) => setSourceProblem(source, problem),
+    [source, setSourceProblem],
+  );
+  const setPlan = useCallback(
+    (plan: Plan) => setSourcePlan(source, plan),
+    [source, setSourcePlan],
+  );
+  return <SourceCard {...props} setProblem={setProblem} setPlan={setPlan} />;
 }

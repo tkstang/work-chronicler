@@ -5,6 +5,7 @@
  */
 
 import { toCliError } from '@cli/errors';
+import { buildReportConfig } from '@core/config/report-config';
 import { RateLimitError } from '@core/github/errors';
 import { findConfigPath, getOutputDirectory, loadConfig } from '@core/index';
 import { linkPRsToTickets } from '@linker/index';
@@ -14,7 +15,6 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 
 import {
-  buildReportConfig,
   formatReportOutcome,
   getReportById,
   loadManagerConfigForFetch,

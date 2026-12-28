@@ -22,7 +22,7 @@ import { Settings } from './Settings';
 import { SortPane } from './SortPane';
 import { color } from './tokens.stylex';
 import { Button, HiddenLabel, Link, Notice, Select } from './ui';
-import { count } from './words';
+import { count, inWords, SOURCES } from './words';
 
 const styles = stylex.create({
   app: {
@@ -250,21 +250,29 @@ export function App() {
   };
 
   /** A quarter has been read: show it, and say how that went */
-  const arrived = async (quarter: string, result: ReadResult) => {
+  const arrived = async (
+    quarter: string,
+    results: ReadResult[],
+    problems: Problem[],
+  ) => {
     setGetting(false);
     setProblem(null);
     setChosen(null);
     setView('folder');
     setGoneOn(false);
-    await open(result.personId, quarter);
-    const { changes, reviews, missed, problems, filtered } = result;
+    await open(results[0]!.personId, quarter);
+    const missed = results.reduce((sum, result) => sum + result.missed, 0);
     setNote(
       [
-        `GitHub has ${count(changes, 'change')} and ${count(reviews, 'review')} for this quarter.`,
+        ...results.map(
+          ({ source, counts }) =>
+            `${SOURCES[source]} has ${inWords(counts) || 'nothing'} for this quarter.`,
+        ),
         missed > 0 &&
           `${missed} more couldn’t be read. Reading again may help.`,
-        ...problems,
-        filtered &&
+        ...results.flatMap((result) => result.problems),
+        ...problems.map(({ title, detail }) => `${title}. ${detail}`),
+        results.some(({ filtered }) => filtered) &&
           'Your saved filter hides what it hasn’t seen. Run “work-chronicler filter” again to change that.',
       ]
         .filter(Boolean)
@@ -420,14 +428,12 @@ export function App() {
               Undo
             </Button>
           )}
-          {snapshot.personId.startsWith('own:') && (
-            <Button
-              disabled={locked || running !== null}
-              onClick={() => setGetting(true)}
-            >
-              Get more work
-            </Button>
-          )}
+          <Button
+            disabled={locked || running !== null}
+            onClick={() => setGetting(true)}
+          >
+            Get more work
+          </Button>
           <Button
             disabled={busy || running !== null}
             onClick={() => open(snapshot.personId, period.id)}

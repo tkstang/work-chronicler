@@ -11,8 +11,9 @@ door between it and the window, and `src/renderer` shows what it is told.
 
 ## Rules
 
-- **Only `setup.ts` and `github.ts` write to a work log,** and only what GitHub
-  says, with `src/core/`'s writers and under the work-log lock. Nothing the
+- **Only a `SourceReader` (`from-*.ts`, run by `setup.ts`) writes to a work log,**
+  and only what its source says, with `src/core/`'s writers and under the work-log
+  lock. It records how the read ended with `saveRead`, for the list of gaps. Nothing the
   user does with a record changes it. The app keeps its choices beside it, in the
   profile's (or the report's) `desktop/<quarter>.json`, and drafts in `outputs/`,
   each with the folder it was made from. It never writes over a draft.

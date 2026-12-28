@@ -34,7 +34,7 @@ export function TokenForm({
         e.preventDefault();
         setChecking(true);
         setProblem(null);
-        const reply = await window.chronicler.connect(token, personId);
+        const reply = await window.chronicler.connectGitHub(token, personId);
         setChecking(false);
         if (!reply.ok) return setProblem(reply.problem);
         setToken('');

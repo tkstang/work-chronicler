@@ -53,8 +53,9 @@ page on GitHub.
   stays out.
 
 It is the same log and the same settings as the command line's, so `fetch` and the
-other commands work with it. For a report, or for Jira, use
-[`fetch`](../getting-started.md). If your log has a saved
+other commands work with it. For Jira, use [`fetch`](../getting-started.md).
+For someone who reports to you, the app reads their changes with your token, from where
+your manager profile says. It doesn't read their reviews, and lists that as a gap. If your log has a saved
 [filter](link-analyze-filter.md), new records stay hidden until you run `filter` again.
 
 **Settings** has the token, your Slack channels, the agent and where your logs are.

@@ -61,7 +61,7 @@ afterEach(() => {
 const open = (person?: string) =>
   new Session(() => Promise.reject(new Error('no agent'))).open(person, Q3);
 const read = (add: string[] = [], person?: string) =>
-  setup.read(Q3, add, () => {}, person);
+  setup.read('github', Q3, add, () => {}, person);
 const env = (profile = 'mine') => join(ws.root, 'profiles', profile, '.env');
 const config = (profile = 'mine') =>
   join(ws.root, 'profiles', profile, 'config.yaml');
@@ -96,8 +96,16 @@ describe('starting without a log', () => {
         updated: '2026-10-20T12:00:00Z',
       },
     ];
-    expect(setup.start()).toMatchObject({ connected: false, login: null });
-    expect(await setup.connect(` ${TOKEN}\n`)).toMatchObject({
+    expect(setup.start().github).toMatchObject({
+      connected: false,
+      login: null,
+    });
+    expect(
+      (
+        await setup.connectGitHub(` ${TOKEN}
+`)
+      ).github,
+    ).toEqual({
       connected: true,
       login: 'mara',
       places: [],
@@ -111,14 +119,19 @@ describe('starting without a log', () => {
     expect(existsSync(ws.root)).toBe(false);
 
     const seen: ReadProgress[] = [];
-    const result = await setup.read(Q3, ['acorn'], (now) => seen.push(now));
-    expect(result).toMatchObject({ changes: 2, reviews: 1, missed: 0 });
+    const result = await setup.read('github', Q3, ['acorn'], (now) =>
+      seen.push(now),
+    );
+    expect(result).toMatchObject({
+      counts: { change: 2, review: 1 },
+      missed: 0,
+    });
     expect(seen.at(-1)).toEqual({
       done: 4,
       total: 4,
-      changes: 2,
-      reviews: 1,
-      repos: [['acorn/shop', 3]],
+      source: 'github',
+      counts: { change: 2, review: 1 },
+      places: [['acorn/shop', 3]],
     });
 
     const { records, gaps } = await open(result.personId);
@@ -138,7 +151,7 @@ describe('starting without a log', () => {
   });
 
   it('makes nothing from a token that GitHub refuses', async () => {
-    await expect(setup.connect('ghp_wrong')).rejects.toMatchObject({
+    await expect(setup.connectGitHub('ghp_wrong')).rejects.toMatchObject({
       problem: { kind: 'token' },
     });
     await expect(setup.look(Q3)).rejects.toMatchObject({
@@ -157,7 +170,7 @@ describe('a log that is there', () => {
   );
 
   it('replaces one token and leaves the rest of the file alone', async () => {
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     expect(readFileSync(env(), 'utf-8')).toBe(
       `# mine\nJIRA_EMAIL="mara@example.com"\nGITHUB_TOKEN="${TOKEN}"\nJIRA_TOKEN='a#b'\n`,
     );
@@ -167,7 +180,7 @@ describe('a log that is there', () => {
 
   it('keeps the old token when the new one is refused', async () => {
     const before = readFileSync(env(), 'utf-8');
-    await expect(setup.connect('ghp_wrong')).rejects.toThrow();
+    await expect(setup.connectGitHub('ghp_wrong')).rejects.toThrow();
     expect(readFileSync(env(), 'utf-8')).toBe(before);
   });
 
@@ -179,8 +192,8 @@ describe('a log that is there', () => {
       { number: 2, title: 'Tips', merged: '2026-07-16T12:00:00Z' },
       { number: 3, title: 'Refunds' },
     ];
-    await setup.connect(TOKEN);
-    expect(await read()).toMatchObject({ changes: 3 });
+    await setup.connectGitHub(TOKEN);
+    expect(await read()).toMatchObject({ counts: { change: 3 } });
     expect(github.asked.filter((path) => path.startsWith('/repos'))).toEqual([
       '/repos/acorn/shop/pulls/2',
       '/repos/acorn/shop/pulls/3',
@@ -203,17 +216,22 @@ describe('a log that is there', () => {
       { number: 2, title: 'Paper', repo: 'printer' },
       { number: 3, title: 'Garden', owner: 'mara', repo: 'garden' },
     ];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     expect((await setup.look(Q3)).places).toEqual([
       { id: 'acorn', changes: 1, reviews: 0, repos: 1, known: true },
       { id: 'acorn/printer', changes: 1, reviews: 0, repos: 1, known: false },
       { id: 'mara', changes: 1, reviews: 0, repos: 1, known: false },
     ]);
-    expect(await read()).toMatchObject({ changes: 1 });
-    expect(await read(['acorn/printer', 'mara'])).toMatchObject({ changes: 3 });
+    expect(await read()).toMatchObject({ counts: { change: 1 } });
+    expect(await read(['acorn/printer', 'mara'])).toMatchObject({
+      counts: { change: 3 },
+    });
     const text = readFileSync(config(), 'utf-8');
     expect(text).toContain('# Only the shop');
-    expect(setup.start().places).toEqual(['acorn (2 repositories)', 'mara']);
+    expect(setup.start().github.places).toEqual([
+      'acorn (2 repositories)',
+      'mara',
+    ]);
   });
 
   it('keeps what was read when it is stopped, and says so in the gaps', async () => {
@@ -221,7 +239,7 @@ describe('a log that is there', () => {
       number,
       title: `Step ${number}`,
     }));
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     meanwhile = (path) => {
       if (path.endsWith('/pulls/2')) setup.stop();
     };
@@ -245,8 +263,8 @@ describe('a log that is there', () => {
     github.instead = {
       '/repos/acorn/shop/pulls/2': { status: 404, body: { message: 'Gone' } },
     };
-    await setup.connect(TOKEN);
-    expect(await read()).toMatchObject({ changes: 1, missed: 1 });
+    await setup.connectGitHub(TOKEN);
+    expect(await read()).toMatchObject({ counts: { change: 1 }, missed: 1 });
     expect((await open()).gaps.join()).toContain(
       '1 change or review couldn’t be read',
     );
@@ -267,7 +285,7 @@ describe('a log that is there', () => {
         },
       },
     };
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     await expect(read()).rejects.toMatchObject({
       problem: { detail: expect.stringMatching(/Try again after \d+:\d\d/) },
     });
@@ -276,19 +294,19 @@ describe('a log that is there', () => {
 
   it('waits when it has searched too often in a minute', async () => {
     github.pulls = [{ number: 1, title: 'Split payments' }];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     github.busy = 2;
     expect((await setup.look(Q3)).places).toHaveLength(1);
   });
 
   it('says that single sign-on may hide work', async () => {
     github.headers = { 'x-github-sso': 'partial-results; organizations=1' };
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     expect((await setup.look(Q3)).problems.join()).toContain('single sign-on');
   });
 
   it('leaves a log alone that somebody else is changing, or whose reviews it holds', async () => {
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     github.pulls = [
       { number: 1, title: 'Split payments' },
       { number: 2, title: 'Garden', owner: 'mara', repo: 'garden' },
@@ -329,7 +347,7 @@ describe('a log that is there', () => {
   it('refuses a token that is somebody else’s', async () => {
     const before = readFileSync(env(), 'utf-8');
     github.login = 'joss';
-    await expect(setup.connect(TOKEN)).rejects.toMatchObject({
+    await expect(setup.connectGitHub(TOKEN)).rejects.toMatchObject({
       problem: { title: 'That token is joss’s' },
     });
     expect(readFileSync(env(), 'utf-8')).toBe(before);
@@ -343,7 +361,7 @@ describe('a log that is there', () => {
       reviews: [{ by: 'mara', at: '2026-07-20T12:00:00Z' }],
     };
     github.pulls = [{ number: 1, title: 'Project Redwood' }, review];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     await read();
     const session = new Session(() => Promise.reject(new Error('no agent')));
     const { records } = await session.open(undefined, Q3);
@@ -364,7 +382,7 @@ describe('a log that is there', () => {
       { number: 7, title: 'Since then', repo: 'store' },
     ];
     github.renamed = { 'acorn/shop': 'acorn/store' };
-    expect(await read()).toMatchObject({ changes: 2, reviews: 1 });
+    expect(await read()).toMatchObject({ counts: { change: 2, review: 1 } });
     const again = await open();
     expect(again.records.map((r) => [r.title, r.where, r.out])).toEqual([
       ['Project Redwood', 'acorn/shop', true],
@@ -420,7 +438,7 @@ describe('a log that is there', () => {
       reviews: [{ by: 'mara', at: '2026-07-20T12:00:00Z', body: repo }],
     });
     github.pulls = [first('shop')];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     await read();
     github.pulls = [first('printer')];
     await read();
@@ -433,7 +451,7 @@ describe('a log that is there', () => {
   it('says when the log itself can’t be written to', async () => {
     addChange(ws.mine, 1, 'Tips');
     github.pulls = [{ number: 2, title: 'Refunds' }];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     const dir = join(ws.mine, 'pull-requests/acorn/shop');
     chmodSync(dir, 0o500);
     await expect(read()).rejects.toMatchObject({
@@ -468,26 +486,25 @@ describe('a log that is there', () => {
         reviews: [{ by: 'mara', at: moved }],
       },
     ];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     expect((await setup.look(Q3)).places).toMatchObject([
       { id: 'acorn', changes: 0, repos: 1 },
     ]);
-    expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
+    expect(await read()).toMatchObject({ counts: {} });
     // The one in the log is up to date, and nothing of the next quarter came
     // along by chance
     const { periods } = await open();
     expect(periods).toEqual([{ id: '2026-Q4', label: 'Q4 2026', count: 1 }]);
-    expect(await setup.read('2026-Q4', [], () => {})).toMatchObject({
-      changes: 2,
-      reviews: 2,
+    expect(await setup.read('github', '2026-Q4', [], () => {})).toMatchObject({
+      counts: { change: 2, review: 2 },
     });
     // Read for the later quarter, the review still isn't in the earlier one
-    expect(await read()).toMatchObject({ changes: 0, reviews: 0 });
+    expect(await read()).toMatchObject({ counts: {} });
   });
 
   it('updates the description of a change that was merged long ago', async () => {
     github.pulls = [{ number: 1, title: 'Tips', body: 'First\r\nwords' }];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     await read();
     github.asked = [];
     await read();
@@ -516,17 +533,41 @@ describe('a log that is there', () => {
       { number: 2, title: 'Tips' },
       { number: 3, title: 'Refunds' },
     ];
-    await setup.connect(TOKEN);
+    await setup.connectGitHub(TOKEN);
     await read();
     session.forget();
     expect((await session.open('own:mine', Q3)).records).toHaveLength(2);
   });
 
-  it('doesn’t read for somebody who reports to the person', async () => {
-    await setup.connect(TOKEN);
-    await expect(read([], 'report:team/joss-pell')).rejects.toMatchObject({
-      problem: { title: 'Only your own work can be read here for now' },
+  it('reads a report’s changes with the manager’s token, and never a review', async () => {
+    github.login = 'boss';
+    github.pulls = [
+      { number: 1, title: 'By Joss', author: 'joss' },
+      { number: 2, title: 'By Mara' },
+      {
+        number: 3,
+        title: 'Reviewed by Joss',
+        reviews: [{ by: 'joss', at: '2026-07-20T12:00:00Z' }],
+      },
+      { number: 4, title: 'Elsewhere', author: 'joss', owner: 'birch' },
+    ];
+    const joss = 'report:team/joss-pell';
+    const before = readFileSync(config('team'), 'utf-8');
+    await setup.connectGitHub(TOKEN, joss);
+    expect(readFileSync(env('team'), 'utf-8')).toContain(TOKEN);
+    expect(setup.start(joss)).toMatchObject({
+      name: 'Joss Pell',
+      report: true,
+      github: { login: 'joss', connected: true, places: ['acorn'] },
     });
+    expect(await read([], joss)).toMatchObject({ counts: { change: 1 } });
+    const { records, gaps } = await open(joss);
+    expect(records.map((r) => r.title)).toEqual(['By Joss']);
+    expect(gaps).toContain('Reviews given: not read for somebody else’s log');
+    expect(github.asked.join()).not.toContain('reviewed-by');
+    expect(existsSync(join(ws.joss, 'pr-reviews'))).toBe(false);
+    expect(readFileSync(config('team'), 'utf-8')).toBe(before);
+    expect(existsSync(join(ws.mine, 'pull-requests'))).toBe(false);
   });
 });
 

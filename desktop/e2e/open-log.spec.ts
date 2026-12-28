@@ -507,7 +507,7 @@ for (const scheme of ['light', 'dark'] as const) {
         page.getByText('What was read so far is kept'),
       ).toBeVisible();
       await button('Start reading').click();
-      await expect(page.getByText('24 changes and 1 review')).toBeVisible();
+      await expect(page.getByText('24 changes, 1 review')).toBeVisible();
       await expect(page.getByText('25 lines')).toBeVisible();
       await expect(page.getByLabel('Lines')).not.toContainText('beans');
       await shot('4-arrived');
