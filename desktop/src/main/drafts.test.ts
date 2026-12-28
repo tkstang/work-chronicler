@@ -5,6 +5,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -80,6 +81,10 @@ it('sends the folder, and saves the draft with the copy it came from', async () 
     'self-review-2026-09-30.md',
     'self-review-2026-Q3-draft-1',
   ]);
+  // Only for the person themselves
+  expect(
+    statSync(join(outputs, 'self-review-2026-Q3-draft-1')).mode & 0o077,
+  ).toBe(0);
 });
 
 it('saves nothing when it is stopped, and keeps the drafts before it', async () => {
@@ -195,6 +200,27 @@ it('still wants a look at something that was out when they looked', async () => 
   );
 });
 
+it('wants a look at what was unticked before the app kept track', async () => {
+  addChange(ws.mine, 3, 'In a repository', { repo: 'other' });
+  const place = 'github|acorn/other';
+  mkdirSync(join(ws.root, 'profiles/mine/desktop'));
+  writeFileSync(
+    join(ws.root, 'profiles/mine/desktop/2026-Q3.json'),
+    JSON.stringify({
+      version: 1,
+      projects: [],
+      placed: {},
+      moved: [],
+      off: [place],
+    }),
+  );
+  const { session, snapshot, key } = await open('Done [1]');
+  await session.write(snapshot.revision, 'codex');
+  expect(session.edit({ type: 'tick', place, on: true }).fresh).toEqual([
+    key('In a repository'),
+  ]);
+});
+
 it('clears away what a crash left of a draft, and nothing else', async () => {
   mkdirSync(join(outputs, '.work-chronicler-draft/evidence'), {
     recursive: true,
@@ -231,7 +257,8 @@ it('keeps a report’s drafts with the report', async () => {
 });
 
 it('understands lists and ranges of references', () => {
-  const text = 'Led it [03], tested it [5, 7–9]. See [the plan] and [2026].';
+  const text =
+    'Led it [03], **tested** it [5, 7–9]. See [the plan] and [**2026**].';
   expect(referencesIn(text)).toEqual(['3', '5', '7', '8', '9', '2026']);
   expect(withoutReferences('Led it [3], tested it [5, 7–9].')).toBe(
     'Led it, tested it.',

@@ -83,7 +83,8 @@ export function ProjectPane({
 }) {
   const [name, setName] = useState<string | null>(null);
   const [words, setWords] = useState(said);
-  const unsaved = words.trim() !== said;
+  // As it is saved: on one line
+  const unsaved = words.replace(/\s+/g, ' ').trim() !== said;
   useEffect(() => {
     typing(unsaved);
     return () => typing(false);

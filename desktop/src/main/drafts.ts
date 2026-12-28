@@ -105,7 +105,9 @@ export function saveDraft(
   const work = join(person.outputsDir, UNFINISHED);
   try {
     clearUnfinished(person);
-    mkdirSync(work, { recursive: true });
+    mkdirSync(person.outputsDir, { recursive: true });
+    // A review is nobody else's business, on a Mac that people share either
+    mkdirSync(work, { mode: 0o700 });
     const about = { agent, created: new Date().toISOString() };
     for (const file of [
       ...files,

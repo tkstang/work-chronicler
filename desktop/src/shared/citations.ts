@@ -8,9 +8,13 @@ const GROUP = /\[(\d+(?:\s*[,;–-]\s*\d+)*)\]/;
 /** Nobody means more than this with one range */
 const MAX_RANGE = 1000;
 
-/** A draft's text, split into words and the references between them */
+/**
+ * A draft's text, split into words and the references between them. Bold
+ * marks go: they are not shown, and an agent may put them inside a reference.
+ */
 export function splitCitations(text: string): (string | Citation[])[] {
-  return text.split(GROUP).map((part, i) =>
+  const plain = text.replace(/\*\*/g, '');
+  return plain.split(GROUP).map((part, i) =>
     i % 2 === 0
       ? part
       : part.split(/\s*[,;]\s*/).map((label) => {

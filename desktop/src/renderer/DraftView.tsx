@@ -162,8 +162,7 @@ function Text({ draft }: { draft: Draft }) {
   return blocks.map((block, at) => {
     const heading = /^#+ (.*)$/s.exec(block)?.[1];
     const item = /^[-*] (.*)$/s.exec(block)?.[1];
-    const words = (heading ?? item ?? block).replace(/\*\*/g, '');
-    const parts = splitCitations(words);
+    const parts = splitCitations(heading ?? item ?? block);
     const cited = parts
       .flatMap((part) => (typeof part === 'string' ? [] : part))
       .find((citation) => open === `${at}:${citation.label}`);

@@ -264,6 +264,13 @@ test('leaves things out, finds them and hands the folder over', async () => {
   await expect(
     page.getByRole('button', { name: 'Save', exact: true }),
   ).toBeHidden();
+  // Saved on one line, so extra spaces are nothing to save
+  await page
+    .getByLabel('What you did, in a sentence')
+    .fill('I led  the checkout');
+  await expect(
+    page.getByRole('button', { name: 'Save', exact: true }),
+  ).toBeHidden();
   await shot('3-project');
 
   await tab(/Left out/).click();

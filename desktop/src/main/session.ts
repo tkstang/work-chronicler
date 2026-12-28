@@ -73,14 +73,12 @@ const looksOf = (records: LogRecord[]) =>
   Object.fromEntries(records.map((r) => [r.key, fingerprint(r)]));
 
 /**
- * The first choice or request in a quarter is made with all of it on show,
- * apart from what the saved filter hides. Whatever comes later is new until
- * the person says they've looked.
+ * What the person has looked at. The first choice or request in a quarter is
+ * made with everything on show that may go by then. Whatever comes later, or
+ * is put back later, is new until they say they've looked.
  */
-const withLooks = (choices: Choices, records: LogRecord[]): Choices => ({
-  ...choices,
-  seen: choices.seen ?? looksOf(records.filter((r) => !r.hidden)),
-});
+const looksBefore = ({ choices, records }: Opened): Choices['seen'] =>
+  choices.seen ?? looksOf(records.filter(mayGo(choices)));
 
 interface Opened {
   person: Person;
@@ -432,7 +430,7 @@ export class Session {
     const opened = this.current();
     if (!opened.choices.seen) {
       // Whatever becomes of the request, this is what the person had seen
-      const choices = withLooks(opened.choices, opened.records);
+      const choices = { ...opened.choices, seen: looksBefore(opened) };
       saveChoices(opened.person, opened.period, choices);
       opened.choices = choices;
     }
@@ -585,7 +583,7 @@ export class Session {
 
   private replace(choices: Choices): void {
     const opened = this.current();
-    const kept = withLooks(choices, opened.records);
+    const kept = { ...choices, seen: choices.seen ?? looksBefore(opened) };
     saveChoices(opened.person, opened.period, kept);
     this.before = opened.choices;
     opened.choices = kept;
