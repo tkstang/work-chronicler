@@ -298,7 +298,7 @@ test('leaves things out, finds them and hands the folder over', async () => {
   expect(checkout).toContain('In mara’s own words: I led the checkout');
   expect(checkout).not.toContain('Redwood');
 
-  await page.getByRole('button', { name: 'Copy as one text' }).click();
+  await page.getByRole('button', { name: 'Copy text' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toContain(checkout);
@@ -349,7 +349,7 @@ test('writes a draft, and looks before it sends anything new', async () => {
     'change, acorn/printer, merged: Test a late receipt, step 1',
   );
   await page.screenshot({ path: test.info().outputPath('1-draft.png') });
-  await button('Copy without numbers').click();
+  await button('Copy draft').click();
   await expect(button('Copied')).toBeVisible();
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(
     'I led the checkout.',
@@ -359,8 +359,6 @@ test('writes a draft, and looks before it sends anything new', async () => {
   await app.close();
   addChange(ws.mine, 600, 'Brand new work', { date: at(50) });
   page = await launch('light');
-  await expect(tab('Drafts 1')).toBeHidden();
-  await button('Leave it unsorted').click();
   await expect(tab('Drafts 1')).toBeVisible();
   await expect(button('Write draft')).toBeHidden();
   await button('Look at what’s new').click();

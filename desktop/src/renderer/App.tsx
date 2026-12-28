@@ -134,7 +134,7 @@ export function App() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [view, setView] = useState<FolderView>('folder');
   /** Went on without sorting */
-  const [asItIs, setAsItIs] = useState(false);
+  const [goneOn, setGoneOn] = useState(false);
   /** What became of the last Save or Copy */
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -247,6 +247,7 @@ export function App() {
 
   const { period } = snapshot;
   const rows = toRows(snapshot);
+  const asItIs = goneOn || snapshot.drafts.length > 0;
   const sorting =
     (!snapshot.sorted && !asItIs) || (tab === 'sorting' && !snapshot.proposal);
   const row = rows.find((r) => r.id === chosen);
@@ -279,7 +280,7 @@ export function App() {
               onChange={(e) => {
                 setChosen(null);
                 setView('folder');
-                setAsItIs(false);
+                setGoneOn(false);
                 void open(e.target.value);
               }}
             >
@@ -298,7 +299,7 @@ export function App() {
               onChange={(e) => {
                 setChosen(null);
                 setView('folder');
-                setAsItIs(false);
+                setGoneOn(false);
                 void open(snapshot.personId, e.target.value);
               }}
             >
@@ -395,9 +396,7 @@ export function App() {
       )}
       {!sorting && !snapshot.proposal && fresh > 0 && (
         <Notice
-          actions={
-            <Button onClick={() => setTab('sorting')}>See what’s new</Button>
-          }
+          actions={<Button onClick={() => setTab('sorting')}>Sort them</Button>}
         >
           {count(fresh, 'record')} {fresh === 1 ? 'isn’t' : 'aren’t'} sorted
           yet.
@@ -448,7 +447,7 @@ export function App() {
               cancel={() => window.chronicler.cancel()}
               busy={busy || running === 'write'}
               goOn={() => {
-                setAsItIs(true);
+                setGoneOn(true);
                 setTab('projects');
               }}
             />
@@ -542,7 +541,7 @@ export function App() {
                         disabled={locked || nothing}
                         onClick={() => handOver('copy')}
                       >
-                        Copy as one text
+                        Copy text
                       </Button>
                     </div>
                   </>

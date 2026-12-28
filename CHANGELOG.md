@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Mac app puts a quarter in a folder for any agent: pick the projects and
   records that go in, say what you did, find and leave out words, and see the
   gaps. Save it, or copy it as one text.
+- The Mac app has Codex or Claude Code write a draft from that folder, with the
+  record behind each claim one click away. Drafts are kept in the profile's
+  `outputs/`, each with the exact folder it was made from.
 
 ### Changed
 

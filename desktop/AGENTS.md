@@ -12,7 +12,8 @@ door between it and the window, and `src/renderer` shows what it is told.
 ## Rules
 
 - **Never write to a work log.** The app keeps its choices beside it, in the
-  profile's (or the report's) `desktop/<quarter>.json`.
+  profile's (or the report's) `desktop/<quarter>.json`, and drafts in `outputs/`,
+  each with the folder it was made from. It never writes over a draft.
 - **Read a log with `src/core/`**, not with code of its own. The app bundles
   it, so both tools read a log the same way.
 - **What is shown is what is sent.** `Session.sort` only sends a request that

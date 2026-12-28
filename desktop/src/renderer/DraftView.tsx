@@ -87,7 +87,7 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
   if (!shown) return <p>There are no drafts yet.</p>;
   const when = (created: string) =>
     new Date(created).toLocaleString('en-US', {
-      month: 'long',
+      month: 'short',
       day: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
@@ -115,7 +115,7 @@ export function DraftView({ snapshot }: { snapshot: Snapshot }) {
             setCopied(reply.ok);
           }}
         >
-          {copied ? 'Copied' : 'Copy without numbers'}
+          {copied ? 'Copied' : 'Copy draft'}
         </Button>
         <Button onClick={() => window.chronicler.showDraft(shown.id)}>
           Show in Finder
