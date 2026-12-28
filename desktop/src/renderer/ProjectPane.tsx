@@ -64,7 +64,8 @@ export function ProjectPane({
 }: {
   row: Row;
   rows: Row[];
-  edit: (edit: Edit) => void;
+  /** Whether it was saved */
+  edit: (edit: Edit) => Promise<boolean>;
   openLink: (key: string) => void;
   disabled: boolean;
 }) {
@@ -82,11 +83,11 @@ export function ProjectPane({
         ) : (
           <form
             {...stylex.props(styles.form)}
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (disabled) return;
-              edit({ type: 'rename', id: row.id, name });
-              setName(null);
+              if (await edit({ type: 'rename', id: row.id, name }))
+                setName(null);
             }}
           >
             <div {...stylex.props(styles.field)}>

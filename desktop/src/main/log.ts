@@ -263,10 +263,11 @@ export async function readLog(
       person.workLog,
       person.github,
     );
-    const visible =
+    const filtered =
       subset.status === 'selected'
-        ? (await readDirectory(subset.dir, person.github)).records
-        : records;
+        ? await readDirectory(subset.dir, person.github)
+        : null;
+    const visible = filtered?.records ?? records;
     // A review counts once in each quarter, and a filter can hold only one
     const inQuarter = (record: Omit<LogRecord, 'hidden'>) =>
       `${quarterOf(record.date)} ${record.key}`;
@@ -280,7 +281,7 @@ export async function readLog(
       ].sort(
         (a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key),
       ),
-      unreadable,
+      unreadable: unreadable + (filtered?.unreadable ?? 0),
       filter,
     };
   } catch (error) {

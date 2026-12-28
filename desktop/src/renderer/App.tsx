@@ -105,7 +105,6 @@ export function App() {
 
   /** Show what came back: the new state, or why there is none */
   const take = useCallback((reply: Reply<Snapshot>) => {
-    setBusy(false);
     setNote(null);
     setProblem(reply.ok ? null : reply.problem);
     if (reply.ok) setSnapshot(reply.value);
@@ -115,6 +114,8 @@ export function App() {
     async (person?: string, period?: string) => {
       setBusy(true);
       take(await window.chronicler.open(person, period));
+      // Nothing else ends it: one log is opened at a time
+      setBusy(false);
     },
     [take],
   );
@@ -139,6 +140,7 @@ export function App() {
     const reply = await window.chronicler.edit(change);
     if (reply.ok && change.type === 'merge') setChosen(change.into);
     take(reply);
+    return reply.ok;
   };
   const sort = async (previewId: string, agent: AgentName) => {
     setRunning(true);
@@ -301,11 +303,13 @@ export function App() {
             <>
               <Button
                 primary
+                disabled={busy}
                 onClick={async () => take(await window.chronicler.settle(true))}
               >
                 Use this
               </Button>
               <Button
+                disabled={busy}
                 onClick={async () =>
                   take(await window.chronicler.settle(false))
                 }

@@ -1,5 +1,6 @@
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -97,7 +98,9 @@ export function saveChoices(
   const file = fileFor(person, period);
   const draft = `${file}.${process.pid}.tmp`;
   try {
-    mkdirSync(person.choicesDir, { recursive: true, mode: 0o700 });
+    // Not its parents: a profile that was deleted meanwhile stays deleted
+    if (!existsSync(person.choicesDir))
+      mkdirSync(person.choicesDir, { mode: 0o700 });
     const fd = openSync(draft, 'w', 0o600);
     try {
       writeFileSync(fd, `${JSON.stringify(choices, null, 1)}\n`);

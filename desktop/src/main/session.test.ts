@@ -158,6 +158,13 @@ describe('reading a log', () => {
     expect((await new Session(byTopic).open()).unreadable).toBe(1);
   });
 
+  it('counts the files it could not read in the filtered copy', async () => {
+    const copy = join(ws.mine, 'filtered/pull-requests/acorn/shop');
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(join(copy, '2026-07-15_1.md'), 'not a record');
+    expect((await new Session(byTopic).open()).unreadable).toBe(1);
+  });
+
   it('refuses a log that an import is changing', async () => {
     mkdirSync(join(ws.mine, '.import-transaction'));
     await expect(new Session(byTopic).open()).rejects.toMatchObject({
@@ -396,6 +403,16 @@ describe('what the person decided', () => {
     const { snapshot } = await sortWith(later);
     expect(placeOf(snapshot, 'Refund')).toBe('Payments');
     expect(placeOf(snapshot, 'Retry')).toBe('Receipts');
+  });
+
+  it('does not bring back a profile that was deleted', async () => {
+    const session = new Session(byTopic);
+    await session.open();
+    rmSync(join(ws.root, 'profiles/mine'), { recursive: true });
+    expect(() =>
+      session.edit({ type: 'tick', place: 'github', on: false }),
+    ).toThrow('couldn’t be saved');
+    expect(readdirSync(join(ws.root, 'profiles'))).toEqual(['team']);
   });
 
   it('merges two projects, and takes it back', async () => {

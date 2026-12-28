@@ -153,7 +153,7 @@ export async function findAgents(): Promise<AgentInfo[]> {
       execFile(
         program,
         ['--version'],
-        { env: environment(), timeout: 10_000 },
+        { env: environment(), timeout: 10_000, killSignal: 'SIGKILL' },
         (error, stdout) =>
           resolve(error ? null : (/\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null)),
       );
@@ -259,6 +259,8 @@ export async function askAgent(
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted) cancel();
       const done = () => {
+        // It has ended, and so does anything it left behind
+        kill('SIGKILL');
         if (pid) groups.delete(pid);
         clearTimeout(limit);
         clearTimeout(force);

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { BrowserWindow, type Session } from 'electron';
+import { app, BrowserWindow, type Session } from 'electron';
 
 /** The window needs no permission and no download */
 export function hardenSession(session: Session): void {
@@ -34,7 +34,7 @@ export function createWindow(): BrowserWindow {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.once('ready-to-show', () => window.show());
 
-  const dev = process.env.ELECTRON_RENDERER_URL;
+  const dev = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
   if (dev) void window.loadURL(dev);
   else
     void window.loadFile(

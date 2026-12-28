@@ -85,10 +85,13 @@ it('passes on what the agent says went wrong', async () => {
   });
 });
 
-it('stops the agent and what it started', async () => {
+it.each([
+  ['', 'what it started'],
+  ['trap "" TERM; exec >/dev/null 2>&1;', 'what it started and let go of'],
+])('stops the agent and $1', async (start) => {
   install(
     'claude',
-    '(sleep 1; touch "$HOME/still-running") &\ntouch "$HOME/started"; wait',
+    `(${start} sleep 1; touch "$HOME/still-running") &\ntouch "$HOME/started"; wait`,
   );
   const stop = new AbortController();
   const asked = ask('claude', stop.signal);
