@@ -89,6 +89,14 @@ describe('the channel list', () => {
         link: 'https://birch.slack.com/archives/C0OTHER',
       }),
     ).toThrow('That channel is in another workspace');
+    // An ID can't be compared with an address
+    expect(() =>
+      addChannel(ME, {
+        ...CHECKOUT,
+        link: 'https://app.slack.com/client/T0BIRCH/C0OTHER',
+      }),
+    ).toThrow('doesn’t say if it’s the same workspace');
+    expect(readSlack(ME).channels).toHaveLength(1);
   });
 
   it('doesn’t mix two people’s messages in one log', () => {
