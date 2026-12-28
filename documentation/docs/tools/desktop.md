@@ -137,6 +137,8 @@ doesn't have: goals, a past review, a thank-you note.
 - **What works:** text, Markdown, RTF, Word (`.doc` and `.docx`) and HTML. From a PDF,
   copy the words into a text file and add that. The app keeps the first 30,000
   characters of a file, and says so when there was more.
+- **Hidden words:** the app reads only the words of a Word, RTF or HTML file. Hidden or
+  crossed-out ones can be among them, so read the file under **As sent**.
 - **Kept apart:** a file isn't in the folder until you tick **In the folder**. Then it
   goes along whole, as a file of its own. It's never sent for sorting.
 - **Whose work it is:** a file starts as **Background**, which the draft may not claim as

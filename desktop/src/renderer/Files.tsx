@@ -35,11 +35,14 @@ export function Files({
   snapshot,
   edit,
   addFiles,
+  showSent,
   disabled,
 }: {
   snapshot: Snapshot;
   edit: (edit: Edit) => Promise<boolean>;
   addFiles: () => Promise<void>;
+  /** Go to what the agent gets, word for word */
+  showSent: () => void;
   disabled: boolean;
 }) {
   const [adding, setAdding] = useState(false);
@@ -60,6 +63,17 @@ export function Files({
                 {file.cut &&
                   '. It’s a long file, so only the start of it was kept'}
               </p>
+              {!/\.(?:txt|md|markdown)$/i.test(file.name) && (
+                <p {...stylex.props(styles.dim)}>
+                  Only its words are read, and hidden or crossed-out ones can be
+                  among them.{' '}
+                  {file.inFolder ? (
+                    <Link onClick={showSent}>Read what goes</Link>
+                  ) : (
+                    'Tick it to read what would go, under As sent.'
+                  )}
+                </p>
+              )}
               <div {...stylex.props(styles.actions)}>
                 <label {...stylex.props(styles.tick)}>
                   <Check

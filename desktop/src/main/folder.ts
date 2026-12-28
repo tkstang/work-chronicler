@@ -163,15 +163,19 @@ const inOneLine = ({ name, text }: AddedFile): string =>
 /** Everything a text names by number or address. `#12` alone needs a `home`. */
 function namedIn(text: string, home: string | null): Set<string> {
   const names = new Set<string>();
-  for (const [url] of text.matchAll(/https?:\/\/[^\s<>()[\]"'|]+/g))
-    names.add(plainLink(url.replace(/[.,;:!?]+$/, '')));
+  // Markdown and typeset quotes put their marks right against an address
+  for (const [url] of text.matchAll(/https?:\/\/[^\s<>()[\]"'|*`“”‘’«»]+/g))
+    names.add(plainLink(url.replace(/[.,;:!?_]+$/, '')));
   for (const [, repo, number] of text.matchAll(
     /(?:^|[^\w./-])((?:[\w-]+\/[\w.-]+)?)#(\d+)\b/g,
   )) {
     if (repo) names.add(`${repo}#${number}`.toLowerCase());
     else if (home) names.add(`${home}#${number}`.toLowerCase());
   }
-  for (const [key] of text.matchAll(/\b[A-Z][A-Z0-9_]+-[1-9]\d*\b/g))
+  // `SHOP-77_notes.md` names it too
+  for (const [key] of text.matchAll(
+    /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]+-[1-9]\d*(?![A-Za-z0-9])/g,
+  ))
     names.add(key);
   return names;
 }

@@ -422,6 +422,26 @@ Added by hand: written by Joss Pell. Only the start of it is here.
       'SHOP-12 Round the tips',
     ]);
   });
+
+  it.each([
+    ['SHOP-12_notes.md', 'Nothing else', 'SHOP-12 Round the tips'],
+    ['a.md', 'See **https://github.com/acorn/shop/pull/3**', 'Paint the shop'],
+    ['a.md', 'See `https://github.com/acorn/shop/pull/3`', 'Paint the shop'],
+    ['a.md', '“https://github.com/acorn/shop/pull/3”', 'Paint the shop'],
+  ])(
+    'is listed whatever marks are around it: %s %s',
+    async (name, text, of) => {
+      addTicket(ws.mine, 'SHOP-12', 'Round the tips');
+      addChange(ws.mine, 3, 'Paint the shop');
+      const { session, tick } = await withFile(name, text);
+      session.edit({
+        type: 'leave-out',
+        keys: (await session.open()).records.map((r) => r.key),
+        out: true,
+      });
+      expect(tick(true).mentions).toEqual([{ key: 'file:1', of }]);
+    },
+  );
 });
 
 describe('the folder', () => {

@@ -309,6 +309,7 @@ function Overview({
         snapshot={snapshot}
         edit={edit}
         addFiles={addFiles}
+        showSent={() => show('sent')}
         disabled={disabled}
       />
     </>
@@ -595,7 +596,7 @@ function Find({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
               <Item
                 key={key}
                 title={text}
-                note={`${markWords(file.mark, snapshot)}, in your files`}
+                note={`In your file ${file.name}, ${markWords(file.mark, snapshot).replace('Background', 'background')}`}
                 action={<Link onClick={() => show('folder')}>Look</Link>}
               />
             );
