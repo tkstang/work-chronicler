@@ -183,13 +183,27 @@ export const inParts = <T>(all: T[]): T[][] =>
  * Find out which issue each stored ticket is, by Jira's own ID. A ticket gets
  * another key when it's moved to another project, and under that one, work the
  * person left out would come back as new. Jira still answers to the old key.
+ *
+ * `fetch` doesn't ask, so the log can have one ticket under two keys. The one
+ * in this quarter is it then, with what was decided about it here.
  */
 export async function recognize(
   ask: Ask,
   stored: JiraTicketFile[],
+  quarter: { id: string },
   who: string,
 ): Promise<Map<string, JiraTicketFile>> {
   const byId = new Map<string, JiraTicketFile>();
+  const here = ({ frontmatter: ticket }: JiraTicketFile) =>
+    isIn(quarter, ticket.resolvedAt, ticket.createdAt);
+  const found = ({ id, fields }: JiraIssue, file: JiraTicketFile) => {
+    // Another site can have the same key. Not from the same moment, though.
+    const made = new Date(file.frontmatter.createdAt).getTime();
+    if (new Date(fields.created).getTime() !== made) return;
+    const other = byId.get(id);
+    if (!other || (here(file) && !here(other))) byId.set(id, file);
+  };
+  const old: [key: string, file: JiraTicketFile][] = [];
   for (const part of inParts(stored)) {
     const waiting = new Map(
       part.map((file) => [file.frontmatter.key.toUpperCase(), file]),
@@ -209,25 +223,26 @@ export async function recognize(
         `${who} couldn’t say which tickets you have already`,
         'Try again in a while. Nothing from there was added, because something you left out could come back.',
       );
-    for (const { id, key } of issues) {
-      const file = waiting.get(key.toUpperCase());
-      if (file) byId.set(id, file);
-      waiting.delete(key.toUpperCase());
+    for (const issue of issues) {
+      const key = issue.key.toUpperCase();
+      const file = waiting.get(key);
+      if (file) found(issue, file);
+      waiting.delete(key);
     }
-    // The answer has today's keys only, so ask which ticket an old one is
-    for (const [key, file] of waiting) {
-      try {
-        const { id } = await ask<JiraIssue>(
+    old.push(...waiting);
+  }
+  // The answer has today's keys only, so ask which ticket an old one is
+  for (const [key, file] of old) {
+    try {
+      found(
+        await ask<JiraIssue>(
           `/rest/api/3/issue/${encodeURIComponent(key)}?fields=created`,
-        );
-        // `fetch` may have stored it again under today's key. What was
-        // decided about it is with the old one.
-        byId.set(id, file);
-      } catch (error) {
-        // Deleted, or out of this account's reach, so none of these is it
-        if (!(error instanceof JiraApiError && error.status === 404))
-          throw error;
-      }
+        ),
+        file,
+      );
+    } catch (error) {
+      // Deleted, or out of this account's reach, so none of these is it
+      if (!(error instanceof JiraApiError && error.status === 404)) throw error;
     }
   }
   return byId;

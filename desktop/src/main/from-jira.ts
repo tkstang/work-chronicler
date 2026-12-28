@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 import type { JiraInstanceConfig } from '@config/schema';
 import { RateLimitError } from '@core/github/errors';
 import { assignedTo, JiraApiError, type JiraIssue } from '@core/jira/api';
@@ -322,8 +324,8 @@ export class JiraReader implements SourceReader {
     const { open, problems } = await enter(sites, signal);
 
     const release = holdLog(person.workLog);
-    // Nothing is missed one by one: a search brings whole tickets
-    const missed = 0;
+    /** Not stored, because another ticket is where it would go */
+    let missed = 0;
     const save = (finished: boolean) =>
       saveRead(person, 'jira', period, { finished, missed, problems });
     try {
@@ -331,8 +333,6 @@ export class JiraReader implements SourceReader {
       const logged = await readAllTickets(person.workLog, { strict: true });
       if (adding.length > 0) keepProjects(target, sitesOf(target), adding);
       save(false);
-      /** Files of tickets that were there before */
-      const taken = new Set(logged.map(({ filePath }) => filePath));
       const places = new Map<string, number>();
       const now: Omit<ReadProgress, 'source'> = {
         done: 0,
@@ -340,16 +340,14 @@ export class JiraReader implements SourceReader {
         counts: {},
         places: [],
       };
-      const hosts = new Set(sitesOf(target).map(({ host }) => host));
       for (const site of open) {
         const stored = await recognize(
           site.ask,
           logged.filter(
             ({ frontmatter: { org, url } }) =>
-              hostOf(url) === site.host ||
-              // The site has another address now
-              (org === site.name && !hosts.has(hostOf(url))),
+              org === site.name || hostOf(url) === site.host,
           ),
+          quarter,
           site.host,
         );
         const seen = new Set<string>();
@@ -368,11 +366,11 @@ export class JiraReader implements SourceReader {
             const path =
               have?.filePath ??
               getTicketFilePath(person.workLog, site.name, project, issue.key);
-            if (!have && taken.has(path))
-              throw new ProblemError(
-                `Two Jiras are both called “${site.name}” in this log`,
-                `${issue.key} from ${site.host} would replace a ticket from another one. Give the site another name in ${target.configPath}`,
-              );
+            // Two sites can go by one name, and a Mac takes `Acorn` for `acorn`
+            if (!have && existsSync(path)) {
+              missed += 1;
+              continue;
+            }
             const where = store(path, site, project, issue, have);
             now.done += 1;
             const { resolutiondate, created } = issue.fields;
@@ -427,6 +425,10 @@ export class JiraReader implements SourceReader {
             take(issues, '');
         }
       }
+      if (missed > 0)
+        problems.push(
+          `${missed} ${missed === 1 ? 'ticket wasn’t' : 'tickets weren’t'} stored, because the log has another one in that place. If two Jiras have the same name in ${target.configPath}, give one another name.`,
+        );
       save(true);
       return { person, counts: now.counts, missed, problems };
     } finally {

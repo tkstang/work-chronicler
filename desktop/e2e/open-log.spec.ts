@@ -809,6 +809,13 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByLabel('Address of your Jira')).toHaveValue(
         'acorn.atlassian.net',
       );
+      // One token serves every site, so another address gets a word about it
+      const shared = page.getByText('and to acorn.atlassian.net');
+      await expect(shared).toBeHidden();
+      await page
+        .getByLabel('Address of your Jira')
+        .fill('https://dev-acorn.atlassian.net/browse');
+      await expect(shared).toBeVisible();
       await page.getByLabel('Jira token').scrollIntoViewIfNeeded();
       await shot('8-replace');
       await button('Done').click();

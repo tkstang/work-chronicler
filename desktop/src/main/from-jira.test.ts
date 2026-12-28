@@ -540,6 +540,7 @@ describe('a ticket that is in the log', () => {
         id: 1,
         key: 'SHOP-1',
         summary: 'Redwood',
+        created: '2026-02-01T12:00:00Z',
         resolved: '2026-07-20T12:00:00Z',
       },
     ];
@@ -575,22 +576,99 @@ describe('a ticket that is in the log', () => {
     ]);
   });
 
-  it('is never replaced by one from another site of the same name', async () => {
+  it('stays left out under its new key too, however many there are', async () => {
+    ready();
+    // As `fetch` leaves them: the old key in Q1, the new one in Q3
+    const at = (key: string, day: string) => {
+      addTicket(ws.mine, key, 'Redwood');
+      const file = join(ws.mine, 'jira/acorn/SHOP', `${key}.md`);
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf-8')
+          .replace(
+            /"createdAt": "[^"]*"/,
+            '"createdAt": "2026-02-01T12:00:00Z"',
+          )
+          .replace(/"resolvedAt": [^,\n]*/, `"resolvedAt": ${day}`),
+      );
+    };
+    at('SHOP-1', 'null');
+    at('SHOP-999', '"2026-07-20T12:00:00Z"');
+    jira.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-999',
+        before: ['SHOP-1'],
+        summary: 'Redwood',
+        created: '2026-02-01T12:00:00Z',
+        resolved: '2026-07-20T12:00:00Z',
+      },
+    ];
+    for (let n = 0; n < 120; n++) {
+      const key = `SHOP-${n + 100}`;
+      addTicket(ws.mine, key, 'Step');
+      jira.tickets.push({
+        id: n + 100,
+        key,
+        summary: 'Step',
+        created: '2026-07-01T09:00:00Z',
+        resolved: '2026-07-25T09:00:00Z',
+      });
+    }
+    const one = session();
+    const { records } = await one.open(undefined, Q3);
+    const redwood = records.filter((r) => r.title.includes('Redwood'));
+    one.edit({ type: 'leave-out', keys: redwood.map((r) => r.key), out: true });
+    await read();
+    const again = (await open()).records.filter((r) =>
+      r.title.includes('Redwood'),
+    );
+    expect(again.map((r) => [r.title, r.out])).toEqual([
+      ['SHOP-999 Redwood', true],
+    ]);
+  });
+
+  it.each([
+    ['another site of the same name', 'acorn', 'https://birch.atlassian.net'],
+    [
+      'a name that a Mac takes for the same',
+      'Acorn',
+      'https://birch.atlassian.net',
+    ],
+  ])('is never replaced by one from %s', async (_what, name, url) => {
     ready();
     jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Acorn’s' }];
     await read();
     const birch = new FakeJira();
-    birch.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Birch’s' }];
+    birch.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-1',
+        summary: 'Birch’s',
+        created: '2026-07-16T12:00:00Z',
+      },
+      { id: 2, key: 'SHOP-2', summary: 'Birch’s too' },
+    ];
     sites['https://birch.atlassian.net'] = birch;
     configure(`jira:
   instances:
-    - { name: other, url: https://acorn.atlassian.net, email: ${JIRA_EMAIL}, projects: [] }
-    - { name: acorn, url: https://birch.atlassian.net, email: ${JIRA_EMAIL}, projects: [SHOP] }
+    - { name: ${name}, url: ${url}, email: ${JIRA_EMAIL}, projects: [SHOP] }
 `);
-    await expect(read()).rejects.toMatchObject({
-      problem: { title: 'Two Jiras are both called “acorn” in this log' },
-    });
-    expect(await titles()).toEqual(['SHOP-1 Acorn’s']);
+    const { missed, problems } = await read();
+    expect(missed).toBe(1);
+    expect(problems.join()).toContain('the log has another one in that place');
+    expect(await titles()).toEqual(['SHOP-1 Acorn’s', 'SHOP-2 Birch’s too']);
+  });
+
+  it('is the same one when its site has another address', async () => {
+    ready();
+    jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Tips' }];
+    await read();
+    sites = { 'https://oak.atlassian.net': jira };
+    configure(ACORN.replace('acorn.atlassian', 'oak.atlassian'));
+    jira.tickets[0]!.summary = 'Better tips';
+    expect(await read()).toMatchObject({ missed: 0 });
+    expect(await titles()).toEqual(['SHOP-1 Better tips']);
   });
 
   it('is updated when it moved out of the projects that are read', async () => {
@@ -617,7 +695,14 @@ describe('a ticket that is in the log', () => {
         ),
     );
     configure(ACORN.replace('name: acorn', 'name: The shop'));
-    jira.tickets = [{ id: 1, key: 'SHOP-1', summary: 'Better tips' }];
+    jira.tickets = [
+      {
+        id: 1,
+        key: 'SHOP-1',
+        summary: 'Better tips',
+        created: '2026-07-01T09:00:00Z',
+      },
+    ];
     await read();
     expect(files()).toEqual(['acorn/SHOP/SHOP-1.md']);
     const text = readFileSync(file, 'utf-8');

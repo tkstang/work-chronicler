@@ -48,9 +48,10 @@ export function JiraForm({
     onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
       setLogin({ ...login, [key]: e.target.value }),
   });
-  const others = start.jira.shares.filter(
-    (host) => !login.site.toLowerCase().includes(host),
-  );
+  const typed = login.site.trim().toLowerCase();
+  const address = typed.includes('://') ? typed : `https://${typed}`;
+  const here = URL.canParse(address) ? new URL(address).host : '';
+  const others = start.jira.shares.filter((host) => host !== here);
   // The manager's settings say which Jira a report's tickets are in
   const locked = checking || disabled;
   const fixed = locked || start.report;
