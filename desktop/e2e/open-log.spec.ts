@@ -36,10 +36,12 @@ const APP = fileURLToPath(
 
 /** Sorts by the first word that matches, after a moment */
 const AGENT = `#!/usr/bin/env node
-if (process.argv.includes('--version')) { console.log('codex-cli 0.180.0'); process.exit(0); }
+const claude = process.argv[1].endsWith('claude');
+// Slow, so that picking an agent and sorting straight away is a race
+if (process.argv.includes('--version')) { setTimeout(() => { console.log(claude ? '2.1.355' : 'codex-cli 0.180.0'); process.exit(0); }, 500); return; }
 const fs = require('node:fs');
 const text = fs.readFileSync(0, 'utf-8');
-fs.appendFileSync(process.env.HOME + '/sent', text + '\\n=====\\n');
+fs.appendFileSync(process.env.HOME + (claude ? '/sent-claude' : '/sent'), text + '\\n=====\\n');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
 const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
@@ -51,6 +53,7 @@ for (const [name, about, re] of topics) {
   if (records.length) (id ? answer.existing : answer.projects).push(id ? { id, records } : { name, about, records });
 }
 setTimeout(() => {
+  if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: JSON.stringify(answer) }));
   for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(answer) } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
 }, 700);
 `;
@@ -168,8 +171,13 @@ for (const scheme of ['light', 'dark'] as const) {
     const who = page.getByLabel('Whose work');
     await who.selectOption({ index: 1 });
     await expect(page.getByText('1 line,')).toBeVisible();
+    await page.getByLabel('Who sorts').selectOption('claude');
     await page.getByRole('button', { name: 'Sort into projects' }).click();
+    await expect(page.getByText('Claude Code is sorting')).toBeVisible();
     await expect(project('New checkout')).toContainText('1 change');
+    expect(readFileSync(join(home, 'sent-claude'), 'utf-8')).toContain(
+      'old phones',
+    );
     await page.getByRole('button', { name: 'Rename' }).click();
     await page.getByLabel('Project name').fill('Not for Mara');
     await who.selectOption({ index: 0 });

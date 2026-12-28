@@ -118,11 +118,17 @@ export function App() {
     },
     [take],
   );
-  const findAgents = useCallback(async (choose?: AgentName) => {
-    const reply = await window.chronicler.agents(choose);
+  const findAgents = useCallback(async () => {
+    const reply = await window.chronicler.agents();
     if (reply.ok) setAgents(reply.value);
     else setProblem(reply.problem);
   }, []);
+  const chooseAgent = async (chosen: AgentName) => {
+    // At once, so a sort right after it goes to the one that was picked
+    setAgents((now) => now && { ...now, chosen });
+    const reply = await window.chronicler.agents(chosen);
+    if (!reply.ok) setProblem(reply.problem);
+  };
 
   useEffect(() => {
     void open();
@@ -357,7 +363,7 @@ export function App() {
               revision={snapshot.revision}
               sorted={snapshot.sorted}
               agents={agents}
-              chooseAgent={findAgents}
+              chooseAgent={chooseAgent}
               lookAgain={findAgents}
               running={running}
               sort={sort}
