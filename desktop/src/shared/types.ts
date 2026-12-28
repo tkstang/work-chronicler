@@ -222,8 +222,8 @@ export interface ReadProgress {
   done: number;
   total: number;
   counts: Counts;
-  /** `done` and `total` are days, when nobody knows how many records come */
-  inDays?: boolean;
+  /** `done` and `total` are channels, when nobody knows how much comes */
+  inChannels?: boolean;
   /** Repositories, projects or channels, most first */
   places: [name: string, count: number][];
 }
@@ -298,7 +298,7 @@ export interface Bridge {
   findChannels(
     quarter: string,
     personId?: string,
-  ): Promise<Reply<FoundChannel[]>>;
+  ): Promise<Reply<{ channels: FoundChannel[]; unreadable: number }>>;
   addFoundChannels(
     channels: { id: string; reason: string }[],
     personId?: string,

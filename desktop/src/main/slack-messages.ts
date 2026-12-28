@@ -29,8 +29,8 @@ export interface FoundPage {
  * Read one page of results. Every line of a message has a mark before it, so
  * nothing anyone writes can pass for the start of a result.
  *
- * @throws When the page doesn't say what comes after it: going on would
- *   leave out messages without a word
+ * @throws When the page isn't what it always was: going on would leave out
+ *   messages without a word
  */
 export function parsePage(answer: string): FoundPage {
   const page = JSON.parse(answer) as {
@@ -38,9 +38,14 @@ export function parsePage(answer: string): FoundPage {
     pagination_info: string;
   };
   const next = /\buse cursor `([^`]+)`/.exec(page.pagination_info)?.[1] ?? null;
-  if (!next && !/no more pages/i.test(page.pagination_info))
+  const blocks = page.results
+    .split(/^### Result \d+ of \d+[^\S\n]*$/m)
+    .slice(1);
+  if (
+    (!next && !/no more pages/i.test(page.pagination_info)) ||
+    (blocks.length === 0 && !/^No results found/m.test(page.results))
+  )
     throw new Error('Slack’s answer has changed, so it can’t be read safely');
-  const blocks = page.results.split(/^### Result \d+ of \d+$/m).slice(1);
   const messages = blocks.flatMap((block) => {
     const [head = '', ...rest] = block.split(/^Text:/m);
     const line = (name: string) =>
@@ -94,7 +99,12 @@ export function plainText(text: string): string {
       )
       .replace(/<mailto:[^>]*>/gi, '(email)')
       .replace(/<(?:tel|sms):[^>]*>/gi, '(phone)')
-      .replace(/<((?:https?|ftp|slack):[^\s|>]*)(?:\|[^>]*)?>/gi, '$1');
+      .replace(/<((?:https?|ftp|slack):[^\s|>]*)(?:\|[^>]*)?>/gi, '$1')
+      // Links to somebody's profile have their ID in them
+      .replace(
+        /https:\/\/[\w.-]*\bslack\.com\/(?:team|\S*\buser_profile)\/[UW][A-Z0-9]+(?:[/?#]\S*)?/g,
+        '@someone',
+      );
   }
   return plain.trim();
 }
@@ -112,7 +122,10 @@ const SECRETS = [
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}/,
   /\bauthorization:\s*\S+/i,
   /\bbearer\s+[A-Za-z0-9._~+/-]{16,}/i,
-  /\b(?:password|passwd|passcode|pwd|secret|api[ _-]?key|(?:access|auth|api)[ _-]?token)\b["'`]?\s*(?:is|[:=])\s*\S+/i,
+  // `password: x`, `DB_PASSWORD=x`, `"apiKey": "x"`
+  /(?:password|passwd|passcode|pwd|secret|token|api[ _-]?key)["'`]?\s*[:=]\s*\S+/i,
+  // “The password for staging is hunter2”: only what isn't an ordinary word
+  /\b(?:password|passcode|pwd|secret|token|api key)\b[^.!?\n]{0,40}\bis\b:?\s*["'`]?(?=\S*[\d!@#$%^&*_])[^\s"'`]{5,}/i,
   /:\/\/[^\s/:@]+:[^\s/@]+@/,
   /\bshare\.1password\.com\/|\bsend\.bitwarden\.com\/|\bonetimesecret\.com\//i,
 ];

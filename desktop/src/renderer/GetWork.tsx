@@ -357,7 +357,9 @@ export function GetWork({
             <>
               <p role="status">
                 {now
-                  ? `Reading ${now.inDays ? 'day ' : ''}${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
+                  ? now.inChannels
+                    ? `Reading channel ${Math.min(Math.floor(now.done) + 1, now.total)} of ${now.total} from ${SOURCES[reading]}.`
+                    : `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
                   : `Looking for work in ${SOURCES[reading]}…`}
               </p>
               <progress

@@ -73,8 +73,10 @@ export function SlackSettings({ personId }: { personId: string }) {
             : 'No channels yet'}
         </p>
         <p {...stylex.props(rows.dim)}>
-          Only {whose} own messages from these channels may come into the log.
-          Get more work reads the public ones, and the import skill all of them.
+          Only {whose} own messages from these channels may come into the log.{' '}
+          {slack?.report
+            ? 'The import skill reads them.'
+            : 'Get more work reads the public ones, and the import skill all of them.'}
         </p>
       </div>
       <Button

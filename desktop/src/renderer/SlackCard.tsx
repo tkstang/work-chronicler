@@ -29,6 +29,7 @@ export function SlackCard({
   /** Why each ticked channel belongs in a review */
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [on, setOn] = useState(true);
+  const [unreadable, setUnreadable] = useState(0);
   const open = channels.filter((channel) => !channel.private);
   const hidden = channels.filter((channel) => channel.private);
   const possible = start.name !== null && !start.report && codex;
@@ -47,7 +48,8 @@ export function SlackCard({
       if (reply.problem.kind !== 'cancelled') setProblem(reply.problem);
       return;
     }
-    setFound(reply.value);
+    setFound(reply.value.channels);
+    setUnreadable(reply.value.unreadable);
     setReasons({});
   };
   const add = async () => {
@@ -106,6 +108,12 @@ export function SlackCard({
               ? `You${open.length > 0 ? ' also' : ''} wrote in these public channels in ${when}. Tick the ones that belong in a review, and say why in a line:`
               : `No ${open.length > 0 ? 'other ' : ''}public channels were found for ${when}.`}
           </p>
+          {unreadable > 0 && (
+            <p {...stylex.props(styles.warn)}>
+              {count(unreadable, 'result')} couldn’t be read, so a channel may
+              be missing.
+            </p>
+          )}
           {fresh.map(({ id, name, messages }) => (
             <div key={id} {...stylex.props(styles.list)}>
               <label {...stylex.props(styles.tick)}>

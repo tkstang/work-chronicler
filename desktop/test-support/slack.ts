@@ -12,6 +12,8 @@ export interface FakeMessage {
   thread?: string;
   replies?: number;
   host?: string;
+  /** Who it says it is by, when a search for somebody else finds it */
+  by?: string;
 }
 
 /** Everything in here has to stay in here: a program is made from its text */
@@ -26,6 +28,9 @@ export function answerSearch(
   },
 ): string {
   const user = /from:<@(\w+)>/.exec(args.query)?.[1];
+  const only = /in:<#(\w+)>/.exec(args.query)?.[1];
+  const idOf = (channel: string) =>
+    `C0${channel.toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
   const found = all
     .map((m) => ({
       ...m,
@@ -35,20 +40,23 @@ export function answerSearch(
     .filter(
       (m) =>
         (m.user ?? 'U0MARA') === user &&
+        (!only || idOf(m.channel) === only) &&
         Number(m.ts) >= Number(args.after) &&
         Number(m.ts) <= Number(args.before),
     )
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const first = Number(args.cursor?.replace('page-', '') ?? 0);
   const page = found.slice(first, first + args.limit);
-  const more = first + args.limit < found.length;
+  // It gives 20 pages, and says there are no more
+  const more =
+    first + args.limit < found.length && first + args.limit < args.limit * 20;
   const results = page.map((m, i) => {
-    const id = `C0${m.channel.toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
+    const id = idOf(m.channel);
     const thread = m.thread ?? m.ts;
     return [
       `### Result ${i + 1} of ${page.length}`,
       `Channel: #${m.channel} (ID: ${id})`,
-      `From: Mara Linden <mara@example.com> (ID: ${user}) `,
+      `From: Mara Linden <mara@example.com> (ID: ${m.by ?? user}) `,
       `Time: ${m.at}`,
       `Message_ts: ${m.ts}`,
       ...(m.replies ? [`Reply count: ${m.replies}`] : []),

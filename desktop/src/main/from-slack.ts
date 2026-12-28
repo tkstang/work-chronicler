@@ -10,7 +10,7 @@ import { ensureDirectory } from '@storage/writer';
 import type { ImportedRecord, ImportSubject } from '@wc-types/imported-record';
 import type { SlackSettings } from '@wc-types/slack';
 
-import type { FoundChannel, ReadProgress, Start } from '../shared/types';
+import type { FoundChannel, Start } from '../shared/types';
 import { findProgram } from './agent';
 import type { OpenSlack, SlackLink } from './codex-slack';
 import { describeQuarter } from './period';
@@ -21,14 +21,21 @@ import { addFoundChannels } from './slack';
 import { type FoundMessage, parsePage, toRecord } from './slack-messages';
 import type { Target } from './target';
 
-/** Slack gives no more pages than this for one search */
+/** Slack gives no more than this for one search */
 const MAX_PAGES = 20;
+const PAGE_SIZE = 20;
 /**
  * Messages that go into the log at once. Storing them safely takes about
  * 20 ms each, and the window waits for that.
  */
 const BATCH = 40;
 const DAY = 86_400;
+
+/** Times in seconds. The second one is the first that is out. */
+interface Range {
+  from: number;
+  to: number;
+}
 
 interface Found {
   user: string;
@@ -38,10 +45,7 @@ interface Found {
 }
 
 /** A quarter up to now, in seconds: from its first to after its last */
-export function secondsOf(
-  period: string,
-  now: Date,
-): { from: number; to: number } {
+export function secondsOf(period: string, now: Date): Range {
   const { start, end } = describeQuarter(period);
   const at = (day: string) => Date.parse(`${day}T00:00:00Z`) / 1000;
   return {
@@ -51,14 +55,15 @@ export function secondsOf(
 }
 
 /**
- * Everything somebody wrote in public channels between two times, page by
- * page. When a search has no more pages to give, the next one goes on from
- * the last message.
+ * Everything somebody wrote in one public channel, or in all of them, between
+ * two times. When a search has no more pages to give, the next one goes on
+ * from the last message.
  */
 export async function* readMessages(
   link: SlackLink,
   user: string,
-  { from, to }: { from: number; to: number },
+  channel: string | null,
+  { from, to }: Range,
 ): AsyncGenerator<{
   messages: FoundMessage[];
   unreadable: number;
@@ -71,21 +76,24 @@ export async function* readMessages(
     let last = after;
     for (let page = 0; page < MAX_PAGES; page++) {
       const { messages, unreadable, next } = parsePage(
-        await link.search(user, after, to, cursor),
+        await link.search({ user, channel, from: after, to, cursor }),
       );
-      const fresh = messages.filter(({ channel, ts }) => {
-        const id = `${channel.id}/${ts}`;
-        const known = seen.has(id) || Number(ts) < from || Number(ts) >= to;
-        seen.add(id);
-        return !known;
+      const fresh = messages.filter(({ author, channel: { id }, ts }) => {
+        const name = `${id}/${ts}`;
+        const known = seen.has(name) || Number(ts) < from || Number(ts) >= to;
+        seen.add(name);
+        // The search also gives what Slack's own bots say about somebody
+        return !known && author === user;
       });
       last = Math.max(
         last,
         ...messages.map(({ ts }) => Math.floor(Number(ts))),
       );
       cursor = next;
-      yield { messages: fresh, unreadable, at: cursor ? last : to };
-      if (!cursor) return;
+      // The last page there can be is full: whatever it says, there may be more
+      const cut = page === MAX_PAGES - 1 && messages.length === PAGE_SIZE;
+      yield { messages: fresh, unreadable, at: cursor || cut ? last : to };
+      if (!cursor && !cut) return;
     }
     // Hundreds of messages in one second would be somebody's program
     after = Math.max(last, after + 1);
@@ -117,15 +125,18 @@ export class SlackReader implements SourceReader {
     period: string,
     signal: AbortSignal,
     progress: Job['progress'],
-  ): Promise<FoundChannel[]> {
+  ): Promise<{ channels: FoundChannel[]; unreadable: number }> {
     const { person, config } = this.own(target);
     const range = secondsOf(period, new Date());
     const link = await this.open(signal);
     try {
-      const user = config.slack?.user ?? (await link.whoAmI());
+      const user = await this.whose(link, config.slack?.user);
+      let unreadable = 0;
       const channels = new Map<string, FoundChannel>();
       const workspaces = new Map<string, string>();
-      for await (const { messages, at } of readMessages(link, user, range)) {
+      for await (const page of readMessages(link, user, null, range)) {
+        const { messages, at } = page;
+        unreadable += page.unreadable;
         for (const { channel, link: address } of messages) {
           const known = channels.get(channel.id);
           channels.set(channel.id, {
@@ -139,7 +150,12 @@ export class SlackReader implements SourceReader {
             new URL(address).hostname.split('.')[0] ?? '',
           );
         }
-        progress(days(range, at, {}, []));
+        progress({
+          done: Math.floor((at - range.from) / DAY),
+          total: Math.ceil((range.to - range.from) / DAY),
+          counts: {},
+          places: [],
+        });
       }
       // A log takes messages from one workspace. Its messages may be on the
       // address of another one in the same company, and an import refuses
@@ -154,7 +170,12 @@ export class SlackReader implements SourceReader {
         /^[TE][A-Z0-9]+$/.test(workspace) || workspaces.get(id) === workspace;
       for (const id of channels.keys()) if (!fits(id)) channels.delete(id);
       this.found.set(person.id, { user, workspace, channels });
-      return [...channels.values()].sort((a, b) => b.messages - a.messages);
+      return {
+        channels: [...channels.values()].sort(
+          (a, b) => b.messages - a.messages,
+        ),
+        unreadable,
+      };
     } finally {
       link.close();
     }
@@ -186,7 +207,7 @@ export class SlackReader implements SourceReader {
   async readBetween(
     { person, config }: Target,
     period: string,
-    range: { from: number; to: number },
+    range: Range,
     signal: AbortSignal,
     progress: Job['progress'],
   ): Promise<Outcome> {
@@ -202,54 +223,74 @@ export class SlackReader implements SourceReader {
     let kept = 0;
     let held = 0;
     let missed = 0;
-    let batch: Buffer[] = [];
+    /** Not in the log yet, so not counted either */
+    let batch: { record: Buffer; place: string }[] = [];
     const stored = storedMessages(person.workLog);
+    const count = (place: string) => {
+      kept += 1;
+      places.set(place, (places.get(place) ?? 0) + 1);
+    };
     const store = () => {
       const now = batch;
       batch = [];
-      if (now.length > 0) importBatch(now, person.workLog, settings, subject);
+      if (now.length === 0) return;
+      importBatch(
+        now.map(({ record }) => record),
+        person.workLog,
+        settings,
+        subject,
+      );
+      for (const { place } of now) count(place);
     };
+    const tell = (done: number) =>
+      progress({
+        done,
+        total: open.length,
+        inChannels: true,
+        counts: kept > 0 ? { message: kept } : {},
+        places: [...places].sort(([, a], [, b]) => b - a),
+      });
     const save = (finished: boolean) =>
       saveRead(person, 'slack', period, { finished, missed, problems: [] });
 
     const link = await this.open(signal);
     try {
+      const user = await this.whose(link, settings.user);
       save(false);
-      for await (const page of readMessages(link, settings.user, range)) {
-        signal.throwIfAborted();
-        missed += page.unreadable;
-        for (const message of page.messages) {
-          const made = toRecord(message, settings, subject, new Date());
-          if (made === 'secret') held += 1;
-          if (typeof made === 'string') continue;
-          const { record, body } = made;
-          // One that an import would refuse must not stop the others
-          const refused = checkSourceRules(
-            record,
-            { target: subject, settings: { slack: settings } },
-            body,
-          );
-          if (refused.length > 0) {
-            missed += 1;
-            continue;
+      // One channel at a time, so that nothing from any other one is asked for
+      for (const [i, channel] of open.entries()) {
+        for await (const page of readMessages(link, user, channel.id, range)) {
+          signal.throwIfAborted();
+          missed += page.unreadable;
+          for (const message of page.messages) {
+            const made = toRecord(message, settings, subject, new Date());
+            if (made === 'secret') held += 1;
+            if (typeof made === 'string') continue;
+            const { record, body } = made;
+            const place = `#${channel.name}`;
+            if (stored.get(record.sourceId) === contentOf(record, body)) {
+              count(place);
+              continue;
+            }
+            // One that an import would refuse must not stop the others
+            const refused = checkSourceRules(
+              record,
+              { target: subject, settings: { slack: settings } },
+              body,
+            );
+            if (refused.length > 0) missed += 1;
+            else
+              batch.push({
+                record: serializeImportedRecord(record, body),
+                place,
+              });
           }
-          if (stored.get(record.sourceId) !== contentOf(record, body))
-            batch.push(serializeImportedRecord(record, body));
-          kept += 1;
-          const name = `#${record.message.container.name}`;
-          places.set(name, (places.get(name) ?? 0) + 1);
+          if (batch.length >= BATCH) store();
+          tell(i + (page.at - range.from) / (range.to - range.from));
         }
-        if (batch.length >= BATCH) store();
-        progress(
-          days(
-            range,
-            page.at,
-            kept > 0 ? { message: kept } : {},
-            [...places].sort(([, a], [, b]) => b - a),
-          ),
-        );
+        store();
+        tell(i + 1);
       }
-      store();
       save(true);
     } catch (error) {
       // What was read so far is kept, whatever stopped it
@@ -287,6 +328,20 @@ export class SlackReader implements SourceReader {
     );
   }
 
+  /**
+   * The member ID to look for. Slack answers for whoever is signed in there,
+   * and only their own messages may pass for theirs.
+   */
+  private async whose(link: SlackLink, configured?: string): Promise<string> {
+    const user = await link.whoAmI();
+    if (configured && configured !== user)
+      throw new ProblemError(
+        'Slack is linked for somebody else',
+        `This log takes messages by ${configured}, and your Codex is linked to Slack as ${user}. Nothing was read.`,
+      );
+    return user;
+  }
+
   private own(target: Target | null): Target {
     if (!target)
       throw new ProblemError('Connect GitHub first', 'That starts your log.');
@@ -299,23 +354,12 @@ export class SlackReader implements SourceReader {
   }
 }
 
-/** How far a read is, in days: how many messages are left nobody knows */
-const days = (
-  { from, to }: { from: number; to: number },
-  at: number,
-  counts: ReadProgress['counts'],
-  places: ReadProgress['places'],
-): Omit<ReadProgress, 'source'> => ({
-  done: Math.floor((at - from) / DAY),
-  total: Math.ceil((to - from) / DAY),
-  inDays: true,
-  counts,
-  places,
-});
-
-/** What a message says and where it stands, without when it was read */
+/**
+ * What a message says and where it stands, without when it was read or
+ * edited: the search doesn't tell the second, and an import skill may have
+ */
 const contentOf = (
-  { capturedAt: _read, ...record }: ImportedRecord,
+  { capturedAt: _read, updatedAt: _edited, ...record }: ImportedRecord,
   body: string,
 ): string => serializeImportedRecord(record as ImportedRecord, body).toString();
 

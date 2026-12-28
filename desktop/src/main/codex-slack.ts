@@ -7,6 +7,16 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { CODEX_OFF, environment, findProgram, trackGroup } from './agent';
 import { ProblemError } from './problem';
 
+export interface Search {
+  user: string;
+  /** Only in this channel. Null is every public one. */
+  channel: string | null;
+  /** Between two times, in seconds */
+  from: number;
+  to: number;
+  cursor: string | null;
+}
+
 /**
  * Slack, through the connection that the person's own Codex has to it. No
  * agent takes part: the app asks for one thing at a time and Codex passes it
@@ -16,16 +26,8 @@ import { ProblemError } from './problem';
 export interface SlackLink {
   /** The member ID of the person Slack is linked for */
   whoAmI(): Promise<string>;
-  /**
-   * One page of what somebody wrote in public channels, oldest first, between
-   * two times in seconds
-   */
-  search(
-    user: string,
-    from: number,
-    to: number,
-    cursor: string | null,
-  ): Promise<string>;
+  /** One page of what somebody wrote in public channels, oldest first */
+  search(what: Search): Promise<string>;
   close(): void;
 }
 export type OpenSlack = (signal: AbortSignal) => Promise<SlackLink>;
@@ -217,9 +219,9 @@ export const openSlack: OpenSlack = async (signal) => {
         if (!id) throw new Error('Slack didn’t say who you are');
         return id;
       },
-      search: (user, from, to, cursor) =>
+      search: ({ user, channel, from, to, cursor }) =>
         call('slack_search_public', {
-          query: `from:<@${user}>`,
+          query: `from:<@${user}>${channel ? ` in:<#${channel}>` : ''}`,
           after: String(from),
           before: String(to),
           content_types: 'messages',

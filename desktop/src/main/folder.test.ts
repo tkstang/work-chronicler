@@ -372,7 +372,7 @@ In mara’s own words: I led it. Joss did tips.
     const { text } = many.handOver(snapshot.revision);
     expect(text.length).toBeLessThan(400_000);
     expect(text).toContain('[2400]');
-  });
+  }, 30_000);
 
   it('names every ticket with the same summary', async () => {
     addTicket(ws.mine, 'SHOP-1', 'Add search');

@@ -637,7 +637,7 @@ for (const scheme of ['light', 'dark'] as const) {
     ).toBeChecked();
     await button('Read what’s new').click();
     await expect(
-      page.getByText(/Reading day \d+ of 92 from Slack/),
+      page.getByText('Reading channel 1 of 1 from Slack'),
     ).toBeVisible();
     await shot('4-reading');
     await expect(

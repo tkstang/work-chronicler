@@ -21,7 +21,7 @@ import {
 } from '../../test-support/slack';
 import { makeWorkspace, type Workspace } from '../../test-support/workspace';
 import type { ReadProgress } from '../shared/types';
-import { openSlack, type SlackLink } from './codex-slack';
+import { openSlack, type Search, type SlackLink } from './codex-slack';
 import { Session } from './session';
 import { Setup } from './setup';
 import { addChannel, readSlack } from './slack';
@@ -32,18 +32,21 @@ const ME = 'own:mine';
 let ws: Workspace;
 let messages: FakeMessage[];
 /** What Slack was asked, and what happens before an answer */
-let asked: { user: string; from: number; to: number }[];
+let asked: Search[];
 let meanwhile: () => void;
 let closed: number;
 let setup: Setup;
 
+/** Who Slack is linked for */
+let me: string;
 const link: SlackLink = {
-  whoAmI: () => Promise.resolve('U0MARA'),
-  search: async (user, from, to, cursor) => {
-    asked.push({ user, from, to });
+  whoAmI: () => Promise.resolve(me),
+  search: async (what) => {
+    asked.push(what);
     meanwhile();
+    const { user, channel, from, to, cursor } = what;
     return answerSearch(messages, {
-      query: `from:<@${user}>`,
+      query: `from:<@${user}>${channel ? ` in:<#${channel}>` : ''}`,
       after: String(from),
       before: String(to),
       limit: 20,
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.stubEnv('WORK_CHRONICLER_PROFILE', '');
   messages = [];
   asked = [];
+  me = 'U0MARA';
   meanwhile = () => {};
   closed = 0;
   setup = new Setup(() => Promise.resolve(link));
@@ -113,9 +117,9 @@ describe('reading', () => {
     });
     expect(seen.at(-1)).toMatchObject({
       source: 'slack',
-      done: 92,
-      total: 92,
-      inDays: true,
+      done: 1,
+      total: 1,
+      inChannels: true,
       places: [['#checkout', 2]],
     });
     const { records } = await open();
@@ -133,6 +137,56 @@ describe('reading', () => {
     expect(files.join()).not.toMatch(/Joss|mara@example|Lunch|Not mine/);
     expect(files.join()).toContain('parentId: "1782900000.000100"');
     expect(closed).toBe(1);
+    // The others weren't even asked for
+    expect(asked.map(({ channel }) => channel)).toEqual(['C0CHECKOUT']);
+  });
+
+  it('refuses a Slack that is linked for somebody else', async () => {
+    me = 'U0JOSS';
+    messages = [{ at: at(0), text: 'Shipped it' }];
+    await expect(read()).rejects.toMatchObject({
+      problem: { title: 'Slack is linked for somebody else' },
+    });
+    await expect(setup.findChannels(Q3, () => {}, ME)).rejects.toThrow();
+    expect(asked).toEqual([]);
+  });
+
+  it('counts only what is in the log', async () => {
+    messages = [{ at: at(0), text: 'Shipped it' }];
+    const lock = join(ws.mine, '.import-lock');
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(
+      join(lock, 'owner.json'),
+      JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        hostname: 'elsewhere',
+        startedAt: Date.now(),
+        runId: 'other',
+        command: 'filter',
+      }),
+    );
+    const seen: ReadProgress[] = [];
+    await expect(read((now) => seen.push(now))).rejects.toMatchObject({
+      problem: { title: 'The log is being changed' },
+    });
+    expect(seen.map(({ counts }) => counts)).toEqual([{}]);
+  });
+
+  it('leaves alone when an import skill says a message was edited', async () => {
+    messages = [{ at: at(0), text: 'Shipped it' }];
+    await read();
+    const folder = join(ws.mine, 'messages/slack');
+    const file = join(folder, readdirSync(folder)[0]!);
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf-8').replace(
+        'updatedAt: null',
+        'updatedAt: "2026-07-02T00:00:00Z"',
+      ),
+    );
+    await read();
+    expect(readFileSync(file, 'utf-8')).toContain('2026-07-02T00:00:00Z');
   });
 
   it('holds back a message with a key in it, and says so', async () => {
@@ -192,12 +246,21 @@ describe('reading', () => {
 
   it('stops rather than leave messages out without a word', async () => {
     messages = [{ at: at(0), text: 'Shipped it' }];
-    vi.spyOn(link, 'search').mockResolvedValueOnce(
-      JSON.stringify({ results: '', pagination_info: 'Something else' }),
-    );
-    await expect(read()).rejects.toMatchObject({
-      problem: { title: 'Slack couldn’t be read' },
+    const good = answerSearch(messages, {
+      query: 'from:<@U0MARA>',
+      after: '0',
+      before: '9999999999',
+      limit: 20,
     });
+    for (const answer of [
+      JSON.stringify({ results: '', pagination_info: 'Something else' }),
+      good.replace('### Result 1 of 1', '### Match 1'),
+    ]) {
+      vi.spyOn(link, 'search').mockResolvedValueOnce(answer);
+      await expect(read()).rejects.toMatchObject({
+        problem: { title: 'Slack couldn’t be read' },
+      });
+    }
     vi.restoreAllMocks();
   });
 });
@@ -209,15 +272,19 @@ describe('finding channels', () => {
       { at: at(1), text: 'Two' },
       { at: at(2), text: 'Three', channel: 'random' },
       { at: at(3), text: 'Elsewhere', channel: 'other', host: 'birch' },
+      { at: at(4), text: 'Mara did it', channel: 'bots', by: 'U01' },
     ];
     const before = readFileSync(
       join(ws.root, 'profiles/mine/config.yaml'),
       'utf-8',
     );
-    expect(await setup.findChannels(Q3, () => {}, ME)).toEqual([
-      { id: 'C0CHECKOUT', name: 'checkout', messages: 2, known: false },
-      { id: 'C0RANDOM', name: 'random', messages: 1, known: false },
-    ]);
+    expect(await setup.findChannels(Q3, () => {}, ME)).toEqual({
+      channels: [
+        { id: 'C0CHECKOUT', name: 'checkout', messages: 2, known: false },
+        { id: 'C0RANDOM', name: 'random', messages: 1, known: false },
+      ],
+      unreadable: 0,
+    });
     expect(
       readFileSync(join(ws.root, 'profiles/mine/config.yaml'), 'utf-8'),
     ).toBe(before);
@@ -234,10 +301,9 @@ describe('finding channels', () => {
       channels: [{ id: 'C0CHECKOUT', name: 'checkout', reason: 'Design' }],
     });
     expect(await read()).toMatchObject({ counts: { message: 2 } });
-    expect(await setup.findChannels(Q3, () => {}, ME)).toMatchObject([
-      { known: true },
-      { known: false },
-    ]);
+    expect(await setup.findChannels(Q3, () => {}, ME)).toMatchObject({
+      channels: [{ known: true }, { known: false }],
+    });
   });
 
   it('isn’t for somebody else’s log', async () => {
@@ -267,7 +333,10 @@ describe('the connection', () => {
     install(slackProgram([{ at: at(0), text: 'Shipped it' }]));
     const real = await openSlack(new AbortController().signal);
     expect(await real.whoAmI()).toBe('U0MARA');
-    const answer = await real.search('U0MARA', 0, 2_000_000_000, null);
+    const what = { user: 'U0MARA', from: 0, to: 2_000_000_000, cursor: null };
+    const answer = await real.search({ ...what, channel: 'C0CHECKOUT' });
+    const none = await real.search({ ...what, channel: 'C0LUNCH' });
+    expect(parsePage(none).messages).toEqual([]);
     expect(parsePage(answer).messages[0]?.text).toBe('Shipped it');
     real.close();
   });
@@ -296,6 +365,7 @@ it('turns Slack’s markup into what was typed', () => {
         '<#C0A|general> <!subteam^S0A|@team> <!date^1^{date}|January 1st>',
         '<mailto:joss@example.com|joss> <tel:+100|call>',
         '<<https://example.com/spec>>',
+        'Ask <https://acorn.slack.com/team/U0JOSS|Joss Pell>, please',
       ].join('\n'),
     ),
   ).toBe(
@@ -304,6 +374,7 @@ it('turns Slack’s markup into what was typed', () => {
       '#channel @group January 1st',
       '(email) (phone)',
       'https://example.com/spec',
+      'Ask @someone, please',
     ].join('\n'),
   );
 });
@@ -317,6 +388,11 @@ it.each([
   'https://share.1password.com/s#abc',
   '-----BEGIN RSA PRIVATE KEY-----',
   'xoxb-123456789-abc',
+  'DB_PASSWORD=hunter2',
+  'export GITHUB_TOKEN=abc',
+  'token: abcdef',
+  '{"apiKey": "abc"}',
+  'Password for staging is hunter2',
 ])('knows a secret: %s', (text) => {
   expect(hasSecret(text)).toBe(true);
 });
@@ -326,6 +402,9 @@ it.each([
   'We need a new API key for the shop',
   'See https://example.com/a:b@c',
   'The token bucket works now',
+  'The password issue is fixed',
+  'The new password page is live',
+  'The secret is patience',
 ])('lets ordinary words through: %s', (text) => {
   expect(hasSecret(text)).toBe(false);
 });

@@ -96,7 +96,7 @@ export class Setup {
     period: string,
     progress: (now: ReadProgress) => void,
     personId?: string,
-  ): Promise<FoundChannel[]> {
+  ): Promise<{ channels: FoundChannel[]; unreadable: number }> {
     return this.run(this.slack, (signal) =>
       this.slack.look(findTarget(personId), period, signal, (now) =>
         progress({ ...now, source: 'slack' }),
