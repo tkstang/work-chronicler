@@ -43,6 +43,11 @@ if (process.argv.includes('--version')) { setTimeout(() => { console.log(claude 
 const fs = require('node:fs');
 const text = fs.readFileSync(0, 'utf-8');
 fs.appendFileSync(process.env.HOME + (claude ? '/sent-claude' : '/sent'), text + '\\n=====\\n');
+const say = (answer) => setTimeout(() => {
+  if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: answer }));
+  for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: answer } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
+}, 700);
+if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70].\\n\\n## To check\\n\\nWhat [9999] shows.');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
 const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
@@ -312,6 +317,62 @@ test('leaves things out, finds them and hands the folder over', async () => {
   await page.getByRole('button', { name: 'Save folder' }).click();
   await expect(page.getByText('Your saved filter has changed')).toBeVisible();
   expect(existsSync(join(home, 'mara Q3 2026 (3)'))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('writes a draft, and looks before it sends anything new', async () => {
+  const errors: string[] = [];
+  let page = await launch('light');
+  page.on('pageerror', (error) => errors.push(error.message));
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const tab = (name: string | RegExp) =>
+    page
+      .getByRole('navigation', { name: 'Folder' })
+      .getByRole('button', { name });
+
+  await button('Leave it unsorted').click();
+  await page.getByLabel('Questions to answer').fill('What went well?');
+  await button('Save questions').click();
+  await expect(button('Save questions')).toBeHidden();
+  await button('Write draft').click();
+  await button('Stop').click();
+  await expect(page.getByText('Stopped. No draft was saved.')).toBeVisible();
+  await expect(tab(/Drafts/)).toBeHidden();
+
+  await button('Write draft').click();
+  await expect(tab('Drafts 1')).toBeVisible();
+  await expect(page.getByText('[9999] isn’t in the folder.')).toBeVisible();
+  await expect(button('9999')).toBeDisabled();
+  await button('2').click();
+  await expect(page.locator('article')).toContainText(
+    'change, acorn/printer, merged: Test a late receipt, step 1',
+  );
+  await page.screenshot({ path: test.info().outputPath('1-draft.png') });
+  await button('Copy without numbers').click();
+  await expect(button('Copied')).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(
+    'I led the checkout.',
+  );
+
+  // Something comes in while the app is closed
+  await app.close();
+  addChange(ws.mine, 600, 'Brand new work', { date: at(50) });
+  page = await launch('light');
+  await expect(tab('Drafts 1')).toBeHidden();
+  await button('Leave it unsorted').click();
+  await expect(tab('Drafts 1')).toBeVisible();
+  await expect(button('Write draft')).toBeHidden();
+  await button('Look at what’s new').click();
+  await expect(page.getByText('Brand new work')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('2-new.png') });
+  await button('I’ve looked').click();
+  await button('Write draft').click();
+  await expect(tab('Drafts 2')).toBeVisible();
+  const sent = readFileSync(join(home, 'sent'), 'utf-8').split('=====\n');
+  expect(sent.filter((text) => text.includes('Brand new work'))).toHaveLength(
+    1,
+  );
   expect(errors).toEqual([]);
 });
 

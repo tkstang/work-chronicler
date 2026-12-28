@@ -73,6 +73,11 @@ export interface Snapshot {
   rowsOut: string[];
   /** What the person says they did, by project */
   said: Record<string, string>;
+  /** What the draft has to answer, in the person's own words */
+  questions: string;
+  /** Records in the folder that are new or changed since the person looked */
+  fresh: string[];
+  drafts: DraftInfo[];
   /** What the log doesn't have, as the request says it */
   gaps: string[];
   /** Records in the folder that name something that was left out */
@@ -112,7 +117,27 @@ export type Edit =
   | { type: 'leave-out'; keys: string[]; out: boolean }
   | { type: 'row'; id: string; on: boolean }
   | { type: 'credit'; key: string; credit: Credit | null }
-  | { type: 'say'; id: string; text: string };
+  | { type: 'say'; id: string; text: string }
+  | { type: 'ask'; text: string }
+  /** The person has looked at what is new */
+  | { type: 'seen' };
+
+export interface DraftInfo {
+  id: string;
+  /** ISO time */
+  created: string;
+  agent: AgentName;
+}
+
+export interface Draft extends DraftInfo {
+  text: string;
+  /** What each reference stands for, from the copy the draft was made of */
+  evidence: Record<string, string>;
+  /** References that aren't in that copy */
+  unknown: string[];
+  /** The folder is no longer the one this was made of */
+  changed: boolean;
+}
 
 export interface FolderFile {
   path: string;
@@ -165,6 +190,11 @@ export interface Bridge {
   /** Where it was saved, or null when the person changed their mind */
   saveFolder(revision: number): Promise<Reply<string | null>>;
   copyFolder(revision: number): Promise<Reply<null>>;
+  write(revision: number, agent: AgentName): Promise<Reply<Snapshot>>;
+  draft(id: string): Promise<Reply<Draft>>;
+  /** Copy a draft without its references */
+  copyDraft(id: string): Promise<Reply<null>>;
+  showDraft(id: string): Promise<Reply<null>>;
   openLink(key: string): Promise<Reply<null>>;
 }
 

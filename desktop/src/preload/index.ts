@@ -15,6 +15,10 @@ const bridge: Bridge = {
   find: (words) => ipcRenderer.invoke('find', words),
   saveFolder: (revision) => ipcRenderer.invoke('save-folder', revision),
   copyFolder: (revision) => ipcRenderer.invoke('copy-folder', revision),
+  write: (revision, agent) => ipcRenderer.invoke('write', revision, agent),
+  draft: (id) => ipcRenderer.invoke('draft', id),
+  copyDraft: (id) => ipcRenderer.invoke('copy-draft', id),
+  showDraft: (id) => ipcRenderer.invoke('show-draft', id),
   openLink: (key) => ipcRenderer.invoke('open-link', key),
 };
 

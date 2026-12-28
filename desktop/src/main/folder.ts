@@ -302,6 +302,7 @@ const shorten = ({ kind, text }: LogRecord, share: number): string =>
 
 function write(input: FolderInput, share: number): FolderFile[] {
   const { choices, period, name } = input;
+  const { questions } = choices;
   const goes = input.records.filter(mayGo(choices));
   const unnamed = new Set(findUnnamed(input.records, choices));
   const rows = [
@@ -368,7 +369,9 @@ function write(input: FolderInput, share: number): FolderFile[] {
         `Period: ${longDay(period.start)} to ${longDay(period.end)}, ${period.end.slice(0, 4)}`,
         `Write: ${input.report ? `a performance review of ${name}, for their manager to finish` : 'a self-review, in the first person'}`,
         '',
-        'Read index.md first, then the evidence.',
+        questions
+          ? 'Read index.md first, then the evidence. Answer the questions in questions.md, one by one and in their order.'
+          : 'Read index.md first, then the evidence.',
         'Use only what is here. Cite the records behind each claim by number, like [12].',
         'Keep delivered, reviewed and helped apart. Background shows what was going on, not what the person achieved. Amounts don’t show importance.',
         'Where credit is “not confirmed”, say what to check. Don’t guess.',
@@ -389,6 +392,7 @@ function write(input: FolderInput, share: number): FolderFile[] {
         '',
       ].join('\n'),
     },
+    ...(questions ? [{ path: 'questions.md', text: `${questions}\n` }] : []),
     ...evidence.map(({ path, text }) => ({ path, text })),
   ];
 }
