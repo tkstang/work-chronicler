@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ConfigSchema } from '@config/schema';
+import { RateLimitError } from '@core/github/errors';
 import { type Config, readAllTickets } from '@core/index';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildReportConfig } from '../fetch-manager.utils';
-import { RateLimitError } from '../github/github.utils';
 import { fetchJiraTickets, MAX_PAGES } from './jira.utils';
 
 // JIRA is the external system: each POST to /search/jql returns the next

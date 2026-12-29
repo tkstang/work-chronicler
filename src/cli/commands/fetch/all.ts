@@ -5,6 +5,7 @@
  */
 
 import { toCliError } from '@cli/errors';
+import { RateLimitError } from '@core/github/errors';
 import { findConfigPath, getOutputDirectory, loadConfig } from '@core/index';
 import { linkPRsToTickets } from '@linker/index';
 import { getActiveProfile } from '@workspace/global-config';
@@ -26,7 +27,7 @@ import {
   fetchGitHubReviews,
   MANAGER_REVIEWS_SKIPPED,
 } from './github/github-reviews.utils';
-import { fetchGitHubPRs, RateLimitError } from './github/github.utils';
+import { fetchGitHubPRs } from './github/github.utils';
 import { fetchJiraTickets } from './jira/jira.utils';
 
 interface FetchAllOptions {

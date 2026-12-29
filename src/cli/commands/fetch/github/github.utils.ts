@@ -5,10 +5,16 @@
  */
 
 import {
+  handleRateLimitError,
+  isAccessError,
+  isRateLimitError,
+  RateLimitError,
+} from '@core/github/errors';
+import { formatDate, toPullRequest } from '@core/github/pull-requests';
+import {
   type Config,
   type GitHubOrgConfig,
   getPRFilePath,
-  type PullRequest,
   readAllPRs,
   writeMarkdownFile,
 } from '@core/index';
@@ -22,66 +28,6 @@ import type {
   GitHubFetchResult,
 } from './github.types';
 
-type RequestError = {
-  message?: string;
-  response?: { headers?: Record<string, string> };
-};
-
-/**
- * Check if an error is a GitHub rate limit error
- */
-export function isRateLimitError(error: unknown): error is RequestError {
-  if (!error || typeof error !== 'object' || !('status' in error)) {
-    return false;
-  }
-  // GitHub signals rate limits with 429, or 403 plus rate-limit headers
-  if (error.status === 429) return true;
-  if (error.status !== 403) return false;
-  const reqError = error as RequestError;
-  return (
-    reqError.response?.headers?.['x-ratelimit-remaining'] === '0' ||
-    reqError.message?.includes('rate limit') === true
-  );
-}
-
-/**
- * Thrown when GitHub rate limits the token. Fetching cannot make progress, so
- * callers rethrow it instead of treating it as a per-repo or per-report failure.
- */
-export class RateLimitError extends Error {
-  override name = 'RateLimitError';
-}
-
-/**
- * Whether a failed request points at the org name or token scope (as opposed
- * to a network, server, or local write failure)
- */
-export function isAccessError(error: unknown): boolean {
-  return (
-    !!error &&
-    typeof error === 'object' &&
-    'status' in error &&
-    (error.status === 401 || error.status === 403 || error.status === 404)
-  );
-}
-
-/**
- * Check if an error is a GitHub rate limit error and handle it
- */
-export function handleRateLimitError(error: unknown): never {
-  if (isRateLimitError(error)) {
-    const rateLimitReset = error.response?.headers?.['x-ratelimit-reset'];
-    let message = 'GitHub API rate limit exceeded.';
-    if (rateLimitReset) {
-      const resetDate = new Date(Number.parseInt(rateLimitReset, 10) * 1000);
-      message += ` Rate limit resets at: ${resetDate.toLocaleString()}`;
-    }
-    message += '\nTip: Use --cache flag to avoid re-fetching existing PRs.';
-    throw new RateLimitError(message);
-  }
-  throw error;
-}
-
 /**
  * Get GitHub token from config or environment
  */
@@ -94,25 +40,6 @@ export function getGitHubToken(config: Config): string | undefined {
  */
 export function parseDate(dateStr: string): Date {
   return new Date(dateStr);
-}
-
-/**
- * Format date for display (YYYY-MM-DD)
- */
-export function formatDate(date: Date): string {
-  return date.toISOString().split('T')[0] ?? '';
-}
-
-/**
- * Map GitHub PR state to our state
- */
-export function mapPRState(
-  state: string,
-  mergedAt: string | null,
-): 'open' | 'closed' | 'merged' {
-  if (mergedAt) return 'merged';
-  if (state === 'open') return 'open';
-  return 'closed';
 }
 
 /**
@@ -306,23 +233,7 @@ async function fetchRepoPRs(
         handleRateLimitError(error);
       }
 
-      const prData: PullRequest = {
-        title: pr.title,
-        prNumber: pr.number,
-        repository: repoName,
-        org,
-        author: pr.user?.login ?? 'unknown',
-        state: mapPRState(pr.state, pr.merged_at),
-        createdAt: pr.created_at,
-        mergedAt: pr.merged_at,
-        closedAt: pr.closed_at,
-        url: pr.html_url,
-        additions: prDetails.data.additions,
-        deletions: prDetails.data.deletions,
-        changedFiles: prDetails.data.changed_files,
-        jiraTickets: [],
-        labels: pr.labels.map((l) => l.name),
-      };
+      const prData = toPullRequest(org, pr, prDetails.data);
 
       const filePath = getPRFilePath(
         outputDir,
