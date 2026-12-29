@@ -26,6 +26,7 @@ const bridge: Bridge = {
     ipcRenderer.invoke('add-channel', person, channel),
   removeChannel: (person, id) =>
     ipcRenderer.invoke('remove-channel', person, id),
+  driveAccounts: (person) => ipcRenderer.invoke('drive-accounts', person),
   findChannels: (quarter, person) =>
     ipcRenderer.invoke('find-channels', quarter, person),
   addFoundChannels: (channels, person) =>

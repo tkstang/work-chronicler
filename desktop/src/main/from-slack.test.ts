@@ -21,7 +21,7 @@ import {
 } from '../../test-support/slack';
 import { makeWorkspace, type Workspace } from '../../test-support/workspace';
 import type { ReadProgress } from '../shared/types';
-import { openSlack, type Search, type SlackLink } from './codex-slack';
+import { openSlack, type Search, type SlackLink } from './codex-apps';
 import { Session } from './session';
 import { Setup } from './setup';
 import { addChannel, readSlack } from './slack';

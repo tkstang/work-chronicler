@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
+import {
+  GoogleAccountSchema,
+  GOOGLE_DOC_MIME_TYPE,
+} from '@wc-types/google-docs';
+import { z } from 'zod';
+
 import { CODEX_OFF, environment, findProgram, trackGroup } from './agent';
 import { ProblemError } from './problem';
 
@@ -32,9 +38,27 @@ export interface SlackLink {
 }
 export type OpenSlack = (signal: AbortSignal) => Promise<SlackLink>;
 
-type Tool = 'slack_read_user_profile' | 'slack_search_public';
-const TOOLS: Tool[] = ['slack_read_user_profile', 'slack_search_public'];
+/** Only the main process can see the link IDs or issue these three reads. */
+export interface DriveLink {
+  accounts: string[];
+  search(
+    account: string,
+    since: string,
+    until: string,
+    page: string | null,
+  ): Promise<unknown>;
+  metadata(account: string, id: string): Promise<unknown>;
+  text(account: string, id: string): Promise<unknown>;
+  close(): void;
+}
+export type OpenDrive = (signal: AbortSignal) => Promise<DriveLink>;
 
+const slackTools = ['slack_read_user_profile', 'slack_search_public'] as const;
+const driveTools = [
+  'search',
+  'get_file_metadata',
+  'get_document_text',
+] as const;
 /** Everything an agent could do with, but not its connections */
 const OFF = CODEX_OFF.filter((feature) => feature !== 'apps');
 const TIME_LIMIT_MS = 60_000;
@@ -54,6 +78,7 @@ class Server {
     number,
     { resolve: (result: unknown) => void; reject: (error: Error) => void }
   >();
+  private failure?: Error;
   private last = 0;
   private buffer = '';
 
@@ -67,7 +92,13 @@ class Server {
     // Its log. It may name what was asked, so it isn't kept.
     child.stderr.resume();
     child.stdin.on('error', () => {});
-    const ended = () => this.fail(new Error('Codex ended'));
+    const ended = () =>
+      this.fail(
+        new ProblemError(
+          'Codex ended',
+          'What was saved so far is kept. Try reading again.',
+        ),
+      );
     child.on('error', ended).on('close', ended);
   }
 
@@ -86,6 +117,7 @@ class Server {
   }
 
   fail(error: Error): void {
+    this.failure = error;
     for (const { reject } of this.waiting.values()) reject(error);
     this.waiting.clear();
   }
@@ -95,13 +127,20 @@ class Server {
   }
 
   async ask<T>(method: string, params: object): Promise<T> {
+    if (this.failure) throw this.failure;
     const id = ++this.last;
     const answer = new Promise<unknown>((resolve, reject) =>
       this.waiting.set(id, { resolve, reject }),
     );
     this.send({ id, method, params });
     const limit = setTimeout(
-      () => this.fail(new Error('Codex didn’t answer')),
+      () =>
+        this.fail(
+          new ProblemError(
+            'Codex didn’t answer',
+            'What was saved so far is kept. Try reading again.',
+          ),
+        ),
       TIME_LIMIT_MS,
     );
     try {
@@ -112,18 +151,20 @@ class Server {
   }
 }
 
-const notLinked = () =>
+const notLinked = (name: string) =>
   new ProblemError(
-    'Slack isn’t linked to your Codex',
+    `${name} isn’t linked to your Codex`,
     'Link it in ChatGPT, under Settings, then Apps, with the account Codex is signed in to. Your company may have to allow it.',
   );
 
-export const openSlack: OpenSlack = async (signal) => {
+async function connect(signal: AbortSignal, name: 'Slack' | 'Google Drive') {
+  const tools = name === 'Slack' ? slackTools : driveTools;
+  const prefix = name === 'Slack' ? 'slack' : 'google_drive';
   const program = findProgram('codex');
   if (!program)
     throw new ProblemError(
       'Codex isn’t on this Mac',
-      'The app reads Slack through Codex. Install it, sign in there, and link Slack in ChatGPT.',
+      `The app reads ${name} through Codex. Install it, sign in there, and link ${name} in ChatGPT.`,
     );
   signal.throwIfAborted();
   const cwd = mkdtempSync(join(tmpdir(), 'work-chronicler-'));
@@ -163,8 +204,8 @@ export const openSlack: OpenSlack = async (signal) => {
     const { apps } = await server.ask<{
       apps: { id: string; runtimeName?: string | null; callable?: boolean }[];
     }>('app/installed', { forceRefresh: true });
-    const slack = apps.find((app) => app.runtimeName === 'Slack');
-    if (!slack?.callable) throw notLinked();
+    const linked = apps.find((app) => app.runtimeName === name);
+    if (!linked?.callable) throw notLinked(name);
     const { thread } = await server.ask<{ thread: { id: string } }>(
       'thread/start',
       {
@@ -177,12 +218,12 @@ export const openSlack: OpenSlack = async (signal) => {
           project_doc_max_bytes: 0,
           apps: {
             _default: { enabled: false },
-            [slack.id]: {
+            [linked.id]: {
               enabled: true,
               default_tools_enabled: false,
               destructive_enabled: false,
               tools: Object.fromEntries(
-                TOOLS.map((tool) => [
+                tools.map((tool) => [
                   tool,
                   { enabled: true, approval_mode: 'approve' },
                 ]),
@@ -192,35 +233,48 @@ export const openSlack: OpenSlack = async (signal) => {
         },
       },
     );
-    const call = async (tool: Tool, args: object): Promise<string> => {
+    const call = async (tool: (typeof tools)[number], args: object) => {
+      if (!tools.some((allowed) => allowed === tool))
+        throw new Error('Unavailable tool');
       for (let waits = 0; ; waits++) {
-        const { isError, content } = await server.ask<{
+        const { isError, content, structuredContent } = await server.ask<{
           isError?: boolean | null;
+          structuredContent?: unknown;
           content: { text?: string }[];
         }>('mcpServer/tool/call', {
           server: 'codex_apps',
           threadId: thread.id,
-          tool: `slack.${tool}`,
+          tool: `${prefix}.${tool}`,
           arguments: args,
         });
         const text = content.map((part) => part.text ?? '').join('');
-        if (!isError) return text;
+        if (!isError) return { text, structuredContent };
         if (!/rate.?limit/i.test(text) || waits === MAX_WAITS)
           throw new Error(text.slice(0, 200));
         await wait(WAIT_MS, undefined, { signal });
       }
     };
-    return {
-      whoAmI: async () => {
-        const text = await call('slack_read_user_profile', {
-          response_format: 'detailed',
-        });
-        const id = /\bUser ID:\s*([UW][A-Z0-9]{2,31})\b/.exec(text)?.[1];
-        if (!id) throw new Error('Slack didn’t say who you are');
-        return id;
-      },
-      search: ({ user, channel, from, to, cursor }) =>
-        call('slack_search_public', {
+    return { call, close, server, thread };
+  } catch (error) {
+    if (!signal.aborted) close();
+    throw error;
+  }
+}
+
+export const openSlack: OpenSlack = async (signal) => {
+  const { call, close } = await connect(signal, 'Slack');
+  return {
+    whoAmI: async () => {
+      const { text } = await call('slack_read_user_profile', {
+        response_format: 'detailed',
+      });
+      const id = /\bUser ID:\s*([UW][A-Z0-9]{2,31})\b/.exec(text)?.[1];
+      if (!id) throw new Error('Slack didn’t say who you are');
+      return id;
+    },
+    search: async ({ user, channel, from, to, cursor }) =>
+      (
+        await call('slack_search_public', {
           query: `from:<@${user}>${channel ? ` in:<#${channel}>` : ''}`,
           after: String(from),
           before: String(to),
@@ -232,11 +286,78 @@ export const openSlack: OpenSlack = async (signal) => {
           sort_dir: 'asc',
           limit: 20,
           ...(cursor && { cursor }),
+        })
+      ).text,
+    close,
+  };
+};
+
+/** Codex advertises the linked accounts in the search tool's link_id description. */
+const Accounts = z.array(
+  z.object({ link_id: z.string().min(1), profile_email: GoogleAccountSchema }),
+);
+async function driveAccounts(server: Server, threadId: string) {
+  const { data } = await server.ask<{
+    data: {
+      name: string;
+      tools: Record<
+        string,
+        { inputSchema: { properties: { link_id?: { description?: string } } } }
+      >;
+    }[];
+  }>('mcpServerStatus/list', { threadId, limit: 100 });
+  const description = data.find((s) => s.name === 'codex_apps')?.tools[
+    'google_drive.search'
+  ]?.inputSchema.properties.link_id?.description;
+  if (!description) throw notLinked('Google Drive');
+  const accounts = Accounts.parse(
+    JSON.parse(
+      description.slice(
+        description.indexOf('['),
+        description.lastIndexOf(']') + 1,
+      ),
+    ),
+  );
+  if (!accounts.length) throw notLinked('Google Drive');
+  return new Map(accounts.map((a) => [a.profile_email, a.link_id]));
+}
+
+export const openDrive: OpenDrive = async (signal) => {
+  const { server, thread, call, close } = await connect(signal, 'Google Drive');
+  try {
+    const links = await driveAccounts(server, thread.id);
+    const read = async (
+      account: string,
+      tool: (typeof driveTools)[number],
+      args: object,
+    ): Promise<unknown> => {
+      const link_id = links.get(account);
+      if (!link_id) throw notLinked('Google Drive');
+      const result = await call(tool, { ...args, link_id });
+      return result.structuredContent ?? JSON.parse(result.text);
+    };
+    return {
+      accounts: [...links.keys()],
+      search: (account, since, until, page) =>
+        read(account, 'search', {
+          item_type: 'document',
+          topn: 20,
+          best_effort_fetch: false,
+          special_filter_query_str: `'me' in owners and trashed = false and mimeType = '${GOOGLE_DOC_MIME_TYPE}' and modifiedTime >= '${since}' and modifiedTime <= '${until}'`,
+          ...(page && { page_token: page }),
         }),
+      metadata: (account, id) =>
+        read(account, 'get_file_metadata', {
+          fileId: id,
+          fields:
+            'id,name,permissions(role,type,emailAddress),mimeType,createdTime,modifiedTime,driveId',
+        }),
+      text: (account, id) =>
+        read(account, 'get_document_text', { document_id: id }),
       close,
     };
   } catch (error) {
-    if (!signal.aborted) close();
+    close();
     throw error;
   }
 };

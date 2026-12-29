@@ -22,7 +22,7 @@ import {
   type Reply,
 } from '../shared/types';
 import { askAgent, findAgents, killAgents } from './agent';
-import { openSlack } from './codex-slack';
+import { openSlack } from './codex-apps';
 import { readFiles } from './files';
 import { ProblemError } from './problem';
 import { Session } from './session';
@@ -212,7 +212,7 @@ if (!app.requestSingleInstanceLock()) {
   handle('look', (quarter, person) =>
     setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
   );
-  const Source = z.enum(['github', 'jira', 'slack']);
+  const Source = z.enum(['github', 'jira', 'slack', 'google-docs']);
   handle('read', (source, quarter, add, person) =>
     setup
       .read(
@@ -239,6 +239,9 @@ if (!app.requestSingleInstanceLock()) {
     await shell.openPath(getWorkspaceRoot());
     return null;
   });
+  handle('drive-accounts', (person) =>
+    setup.driveAccounts(Id.optional().parse(person)),
+  );
   handle('find-channels', (quarter, person) =>
     setup.findChannels(
       Quarter.parse(quarter),

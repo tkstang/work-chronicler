@@ -5,6 +5,9 @@ description: Configure the owning Google account, then import an excerpt of each
 
 # Import Google Docs
 
+For your own log, you can also [read Google Docs in the Mac app](../tools/desktop.md#add-google-docs-you-own)
+through the Drive connection in Codex.
+
 **Skill**: `/work-chronicler-import-google-docs`
 
 The CLI never contacts Google. The skill reads Drive with `gog`, read-only
