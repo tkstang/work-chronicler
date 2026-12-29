@@ -1,5 +1,6 @@
+import { type ConfigUpdate, updateConfigFile } from '@config/config-file';
 import { buildReportConfig } from '@config/report-config';
-import type { Config } from '@config/schema';
+import { type Config, ConfigSchema } from '@config/schema';
 import { createProcessEnv } from '@core/import/import-fs';
 import { lockFs, nodeSubsetFs } from '@storage/filtered-subset';
 import { acquireWorkLogLock } from '@storage/work-log-lock';
@@ -70,15 +71,46 @@ export const secretOf = (
   name: 'GITHUB_TOKEN' | 'JIRA_TOKEN' | 'JIRA_EMAIL',
 ): string | null => readProfileEnv(target.profile)[name] || null;
 
+/**
+ * Change the settings of the person's own profile. Only add to them, so that
+ * comments and anything unknown in the file stay.
+ */
+export const updateSettings = (
+  target: Target,
+  edit: ConfigUpdate['edit'],
+): void => {
+  updateConfigFile({
+    path: target.configPath,
+    validate: (value) => {
+      const { success, error } = ConfigSchema.safeParse(value);
+      return success ? [] : error.issues.map((issue) => issue.message);
+    },
+    edit,
+  });
+};
+
+export const notWritten = (error: unknown): ProblemError =>
+  new ProblemError(
+    'Your log couldn’t be written to',
+    `${(error as Error).message}. What was read before that is kept.`,
+    'failed',
+    { cause: error },
+  );
+
 /** `import` and `filter` wait for this, and this for them */
 export function holdLog(workLog: string): () => void {
-  ensureDirectory(workLog);
-  const lock = acquireWorkLogLock({
-    fs: lockFs(nodeSubsetFs),
-    env: createProcessEnv(),
-    dir: workLog,
-    command: 'Mac app',
-  });
+  let lock: ReturnType<typeof acquireWorkLogLock>;
+  try {
+    ensureDirectory(workLog);
+    lock = acquireWorkLogLock({
+      fs: lockFs(nodeSubsetFs),
+      env: createProcessEnv(),
+      dir: workLog,
+      command: 'Mac app',
+    });
+  } catch (error) {
+    throw notWritten(error);
+  }
   if (!lock.held)
     throw new ProblemError(
       'The log is being changed',

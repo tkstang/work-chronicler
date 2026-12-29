@@ -35,6 +35,7 @@ import { createWindow, hardenSession } from './window';
 const TOKEN_PAGES = {
   one: 'https://github.com/settings/personal-access-tokens/new?name=Work+Chronicler&description=Reads+your+pull+requests+and+reviews&expires_in=90&pull_requests=read',
   all: 'https://github.com/settings/tokens/new?description=Work+Chronicler&scopes=repo',
+  jira: 'https://id.atlassian.com/manage-profile/security/api-tokens',
 };
 
 const work = new Session(askAgent);
@@ -211,7 +212,7 @@ if (!app.requestSingleInstanceLock()) {
   handle('look', (quarter, person) =>
     setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
   );
-  const Source = z.enum(['github', 'slack']);
+  const Source = z.enum(['github', 'jira', 'slack']);
   handle('read', (source, quarter, add, person) =>
     setup
       .read(
@@ -229,7 +230,9 @@ if (!app.requestSingleInstanceLock()) {
     return null;
   });
   handle('token-page', async (kind) => {
-    await shell.openExternal(TOKEN_PAGES[z.enum(['one', 'all']).parse(kind)]);
+    await shell.openExternal(
+      TOKEN_PAGES[z.enum(['one', 'all', 'jira']).parse(kind)],
+    );
     return null;
   });
   handle('show-logs', async () => {
@@ -251,6 +254,15 @@ if (!app.requestSingleInstanceLock()) {
         .parse(channels),
       Id.optional().parse(person),
     ),
+  );
+  handle('connect-jira', (login, person) =>
+    setup.connectJira(
+      z.strictObject({ site: Id, email: Id, token: Id }).parse(login),
+      Id.optional().parse(person),
+    ),
+  );
+  handle('look-in-jira', (quarter, person) =>
+    setup.lookInJira(Quarter.parse(quarter), Id.optional().parse(person)),
   );
   handle('slack', (person) => readSlack(Id.parse(person)));
   handle('add-channel', (person, channel) =>

@@ -152,7 +152,10 @@ function namesOf(record: LogRecord): string[] {
   const names = record.url ? [plainLink(record.url)] : [];
   if (record.source === 'github')
     names.push(record.key.replace(/^[a-z]+:/, ''));
-  if (record.kind === 'ticket') names.push(record.key.replace(/^.*\//, ''));
+  // A ticket that was moved keeps its key in the log. Its address has the new.
+  if (record.kind === 'ticket')
+    for (const from of [record.key, record.url ?? ''])
+      names.push(from.replace(/^.*\//, ''));
   return names;
 }
 

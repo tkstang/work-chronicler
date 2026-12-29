@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 
-import { updateConfigFile } from '@config/config-file';
 import { type Config, ConfigSchema } from '@config/schema';
 import { DIRECTORIES } from '@storage/paths';
 import { ensureDirectory } from '@storage/writer';
@@ -30,7 +29,13 @@ import { describeQuarter } from './period';
 import { ProblemError } from './problem';
 import { saveRead } from './reads';
 import type { Job, Outcome, SourceReader } from './setup';
-import { findTarget, holdLog, secretOf, type Target } from './target';
+import {
+  findTarget,
+  holdLog,
+  secretOf,
+  type Target,
+  updateSettings,
+} from './target';
 
 /** The profile a first log goes in: the name the command line falls back to */
 const FIRST_PROFILES = ['default', 'my-work'];
@@ -90,45 +95,37 @@ function toPlaces(items: FoundItem[], orgs: Org[]): Place[] {
 /** Add places to the settings, and whose work it is if they don't say */
 function keepPlaces(target: Target, login: string, add: string[]): Target {
   const { username } = target.config.github;
-  updateConfigFile({
-    path: target.configPath,
-    validate: (value) => {
-      const { success, error } = ConfigSchema.safeParse(value);
-      return success ? [] : error.issues.map((issue) => issue.message);
-    },
-    edit: (doc, current) => {
-      // Only added to, so comments and anything unknown in it stay
-      const { github } = current as {
-        github: {
-          username?: string;
-          orgs?: { name: string; repos?: string[] }[];
-        };
+  updateSettings(target, (doc, current) => {
+    const { github } = current as {
+      github: {
+        username?: string;
+        orgs?: { name: string; repos?: string[] }[];
       };
-      if (!username) {
-        doc.setIn(['github', 'username'], login);
-        github.username = login;
+    };
+    if (!username) {
+      doc.setIn(['github', 'username'], login);
+      github.username = login;
+    }
+    if (!github.orgs) {
+      doc.setIn(['github', 'orgs'], doc.createNode([]));
+      github.orgs = [];
+    }
+    for (const place of add) {
+      const [owner, repo] = place.split('/') as [string, string?];
+      const at = github.orgs.findIndex(({ name }) =>
+        same(normalizeGitHubName(name), owner),
+      );
+      const org = github.orgs[at];
+      if (!org) {
+        const added = { name: owner, repos: [repo ?? '*'] };
+        doc.addIn(['github', 'orgs'], doc.createNode(added));
+        github.orgs.push(added);
+      } else if (repo && org.repos) {
+        doc.addIn(['github', 'orgs', at, 'repos'], repo);
+        org.repos.push(repo);
       }
-      if (!github.orgs) {
-        doc.setIn(['github', 'orgs'], doc.createNode([]));
-        github.orgs = [];
-      }
-      for (const place of add) {
-        const [owner, repo] = place.split('/') as [string, string?];
-        const at = github.orgs.findIndex(({ name }) =>
-          same(normalizeGitHubName(name), owner),
-        );
-        const org = github.orgs[at];
-        if (!org) {
-          const added = { name: owner, repos: [repo ?? '*'] };
-          doc.addIn(['github', 'orgs'], doc.createNode(added));
-          github.orgs.push(added);
-        } else if (repo && org.repos) {
-          doc.addIn(['github', 'orgs', at, 'repos'], repo);
-          org.repos.push(repo);
-        }
-      }
-      return current;
-    },
+    }
+    return current;
   });
   return findTarget(target.person.id) as Target;
 }

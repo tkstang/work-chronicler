@@ -25,6 +25,7 @@ import { getReviewActivityDates } from '@wc-types/pr-review';
 import type { ReadProgress } from '../shared/types';
 import { type describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
+import { notWritten } from './target';
 
 type Quarter = ReturnType<typeof describeQuarter>;
 
@@ -472,12 +473,7 @@ export async function readWork({
         code?: string;
       };
       if (status === undefined && code && !signal.aborted)
-        throw new ProblemError(
-          'Your log couldn’t be written to',
-          `${(error as Error).message}. What was read before that is kept.`,
-          'failed',
-          { cause: error },
-        );
+        throw notWritten(error);
       // These would go wrong for everything that is left as well
       if (
         signal.aborted ||

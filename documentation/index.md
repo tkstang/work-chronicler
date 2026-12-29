@@ -23,7 +23,7 @@
   - [Link, analyze and filter](docs/tools/link-analyze-filter.md) — link PRs to tickets, analyze impact, projects and timeline, and filter the work log into a subset for a review.
   - [Configuration](docs/tools/configuration.md) — Profiles, config.yaml fields, GitHub and JIRA tokens, environment variables and the on-disk workspace layout.
   - [MCP server](docs/tools/mcp-server.md) — Connect Claude Desktop, Cursor or another MCP client to your work log, and the ten read-only tools it exposes.
-  - [Mac app](docs/tools/desktop.md) — A Mac app that reads your GitHub work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review.
+  - [Mac app](docs/tools/desktop.md) — A Mac app that reads your GitHub and Jira work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review.
   - [AI skills](docs/tools/skills.md) — What each IC, manager, Slack and Google Docs skill does, how to install and upgrade the skills, and how they find your data.
 - Contributing
   - [Contributing](docs/contributing/index.md) — How to change these docs: the authoring contract, the Markdown this app renders, and the local toolchain.

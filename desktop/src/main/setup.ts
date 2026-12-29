@@ -5,6 +5,8 @@ import { getWorkspaceRoot } from '@workspace/resolver';
 
 import type {
   Counts,
+  JiraLogin,
+  JiraProject,
   FoundChannel,
   Place,
   ReadProgress,
@@ -14,6 +16,7 @@ import type {
 } from '../shared/types';
 import type { OpenSlack } from './codex-slack';
 import { GitHubReader } from './from-github';
+import { JiraReader } from './from-jira';
 import { SlackReader } from './from-slack';
 import type { Person } from './log';
 import { recentQuarters } from './period';
@@ -57,13 +60,18 @@ export interface SourceReader {
  */
 export class Setup {
   private readonly github = new GitHubReader();
+  private readonly jira = new JiraReader();
   private readonly slack: SlackReader;
   private readonly readers: Record<ReadSource, SourceReader>;
   private running: AbortController | null = null;
 
   constructor(openSlack: OpenSlack) {
     this.slack = new SlackReader(openSlack);
-    this.readers = { github: this.github, slack: this.slack };
+    this.readers = {
+      github: this.github,
+      jira: this.jira,
+      slack: this.slack,
+    };
   }
 
   start(personId?: string): Start {
@@ -72,6 +80,7 @@ export class Setup {
       name: target?.person.name ?? null,
       report: target?.person.report ?? false,
       github: this.github.start(target),
+      jira: this.jira.start(target),
       slack: this.slack.start(target),
       ...recentQuarters(new Date()),
       folder: getWorkspaceRoot().replace(homedir(), '~'),
@@ -79,8 +88,10 @@ export class Setup {
   }
 
   async connectGitHub(token: string, personId?: string): Promise<Start> {
-    await this.github.connect(token, findTarget(personId));
-    return this.start(personId);
+    return this.run(this.github, async () => {
+      await this.github.connect(token, findTarget(personId));
+      return this.start(personId);
+    });
   }
 
   look(
@@ -89,6 +100,22 @@ export class Setup {
   ): Promise<{ places: Place[]; problems: string[] }> {
     return this.run(this.github, (signal) =>
       this.github.look(findTarget(personId), period, signal),
+    );
+  }
+
+  async connectJira(login: JiraLogin, personId?: string): Promise<Start> {
+    return this.run(this.jira, async () => {
+      await this.jira.connect(login, findTarget(personId));
+      return this.start(personId);
+    });
+  }
+
+  lookInJira(
+    period: string,
+    personId?: string,
+  ): Promise<{ projects: JiraProject[]; problems: string[] }> {
+    return this.run(this.jira, (signal) =>
+      this.jira.look(findTarget(personId), period, signal),
     );
   }
 
@@ -147,7 +174,11 @@ export class Setup {
     reader: SourceReader,
     work: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
-    if (this.running) throw new ProblemError('It’s already reading');
+    if (this.running)
+      throw new ProblemError(
+        'Something else is under way',
+        'Try again when it’s done.',
+      );
     const running = new AbortController();
     this.running = running;
     try {

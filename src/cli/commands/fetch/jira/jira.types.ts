@@ -28,24 +28,3 @@ export interface FetchJiraOptions {
   verbose?: boolean;
   useCache?: boolean;
 }
-
-/** JIRA search API response */
-export interface JiraSearchResponse {
-  issues: JiraIssue[];
-  nextPageToken?: string;
-  isLast?: boolean;
-}
-
-/** JIRA issue from API response */
-export interface JiraIssue {
-  key: string;
-  fields: {
-    summary: string;
-    issuetype?: { name: string };
-    status?: { name: string };
-    created: string;
-    resolutiondate: string | null;
-    customfield_10016?: number; // Story points
-    description?: string | { content: unknown[] };
-  };
-}
