@@ -12,6 +12,7 @@ import type {
 } from '../shared/types';
 import { type CardProps, type Plan, styles as card, type Work } from './Card';
 import { GitHubCard } from './GitHubCard';
+import { SlackCard } from './SlackCard';
 import { color } from './tokens.stylex';
 import { Button, Select } from './ui';
 import { KINDS, SOURCES } from './words';
@@ -113,6 +114,7 @@ const THEN = [
 /** In the order they are read */
 const CARDS: [ReadSource, (props: CardProps) => React.ReactNode][] = [
   ['github', GitHubCard],
+  ['slack', SlackCard],
 ];
 
 const total = (counts: Counts) =>
@@ -296,6 +298,7 @@ export function GetWork({
                   work={work}
                   setWork={setWork}
                   problem={problems[source] ?? null}
+                  progress={progress.find((one) => one.source === source)}
                   setStart={setStart}
                 />
               ))}
@@ -354,7 +357,9 @@ export function GetWork({
             <>
               <p role="status">
                 {now
-                  ? `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
+                  ? now.inChannels
+                    ? `Reading channel ${Math.min(Math.floor(now.done) + 1, now.total)} of ${now.total} from ${SOURCES[reading]}.`
+                    : `Reading ${now.done.toLocaleString('en-US')} of ${now.total.toLocaleString('en-US')} from ${SOURCES[reading]}.`
                   : `Looking for work in ${SOURCES[reading]}…`}
               </p>
               <progress

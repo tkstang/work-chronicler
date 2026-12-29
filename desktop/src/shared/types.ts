@@ -177,7 +177,7 @@ export interface SortResult {
 }
 
 /** The sources the app reads itself */
-export type ReadSource = 'github';
+export type ReadSource = 'github' | 'slack';
 
 /** What there is to read work with, before anything is read */
 export interface Start {
@@ -191,6 +191,11 @@ export interface Start {
     connected: boolean;
     /** The accounts in the settings, and how much of each */
     places: string[];
+  };
+  slack: {
+    /** Codex is on this Mac: it has the connection to Slack */
+    codex: boolean;
+    channels: { id: string; name: string; private: boolean }[];
   };
   quarters: { id: string; label: string; months: string }[];
   suggested: string;
@@ -217,6 +222,8 @@ export interface ReadProgress {
   done: number;
   total: number;
   counts: Counts;
+  /** `done` and `total` are channels, when nobody knows how much comes */
+  inChannels?: boolean;
   /** Repositories, projects or channels, most first */
   places: [name: string, count: number][];
 }
@@ -229,6 +236,16 @@ export interface ReadResult {
   problems: string[];
   /** The command line's saved filter leaves out what it hasn't seen */
   filtered: boolean;
+}
+
+/** A public channel the person wrote in */
+export interface FoundChannel {
+  id: string;
+  name: string;
+  /** How many messages of theirs, in the quarter */
+  messages: number;
+  /** In the settings already */
+  known: boolean;
 }
 
 /** Whose Slack messages a log may take in, and from which channels */
@@ -277,6 +294,15 @@ export interface Bridge {
   slack(personId: string): Promise<Reply<Slack>>;
   addChannel(personId: string, channel: NewChannel): Promise<Reply<Slack>>;
   removeChannel(personId: string, id: string): Promise<Reply<Slack>>;
+  /** Where the person wrote in a quarter, from their own public messages */
+  findChannels(
+    quarter: string,
+    personId?: string,
+  ): Promise<Reply<{ channels: FoundChannel[]; unreadable: number }>>;
+  addFoundChannels(
+    channels: { id: string; reason: string }[],
+    personId?: string,
+  ): Promise<Reply<Start>>;
   open(personId?: string, periodId?: string): Promise<Reply<Snapshot>>;
   edit(edit: Edit): Promise<Reply<Snapshot>>;
   undo(): Promise<Reply<Snapshot>>;

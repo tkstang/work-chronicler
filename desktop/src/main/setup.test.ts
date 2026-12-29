@@ -49,7 +49,7 @@ beforeEach(() => {
     );
     return Response.json(body, { status, headers });
   });
-  setup = new Setup();
+  setup = new Setup(() => Promise.reject(new Error('no Slack')));
 });
 
 afterEach(() => {

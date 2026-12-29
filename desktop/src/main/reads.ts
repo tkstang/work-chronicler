@@ -15,6 +15,7 @@ const SOURCES: Record<ReadSource, { name: string; one: string; many: string }> =
       one: 'change or review',
       many: 'changes or reviews',
     },
+    slack: { name: 'Slack', one: 'message', many: 'messages' },
   };
 
 /** How reading a source ended the last time, by source and quarter */
@@ -93,3 +94,9 @@ export function readGaps(
     ];
   });
 }
+
+/** Sources the app has read to the end itself, so it knows when that was */
+export const readHere = (person: Kept, period: { id: string }): string[] =>
+  Object.entries(loadReads(person)).flatMap(([source, reads]) =>
+    reads[period.id]?.finished ? [source] : [],
+  );

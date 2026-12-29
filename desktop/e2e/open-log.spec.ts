@@ -23,6 +23,7 @@ import {
 } from '@playwright/test';
 
 import { FakeGitHub, TOKEN } from '../test-support/github';
+import { type FakeMessage, slackProgram } from '../test-support/slack';
 import {
   addChange,
   addMessage,
@@ -41,6 +42,7 @@ const APP = fileURLToPath(
 /** Sorts by the first word that matches, after a moment */
 const AGENT = `#!/usr/bin/env node
 const claude = process.argv[1].endsWith('claude');
+if (process.argv.includes('app-server')) { SLACK; return; }
 // Slow, so that picking an agent and sorting straight away is a race
 if (process.argv.includes('--version')) { setTimeout(() => { console.log(claude ? '2.1.355' : 'codex-cli 0.180.0'); process.exit(0); }, 500); return; }
 const fs = require('node:fs');
@@ -67,6 +69,22 @@ setTimeout(() => {
 }, 700);
 `;
 
+const SLACK_MESSAGES: FakeMessage[] = [
+  ...Array.from({ length: 45 }, (_, n) => ({
+    at: new Date(Date.UTC(2026, 6, 2 + n, 9)).toISOString(),
+    text: `Moved the checkout a step further, ${n + 1}`,
+  })),
+  {
+    at: '2026-08-20T09:00:00Z',
+    text: 'The new password is hunter2',
+  },
+  ...Array.from({ length: 8 }, (_, n) => ({
+    at: new Date(Date.UTC(2026, 7, 2 + n, 9)).toISOString(),
+    channel: 'lunch',
+    text: `Soup today? ${n + 1}`,
+  })),
+];
+
 let ws: Workspace;
 let home: string;
 let app: ElectronApplication;
@@ -83,7 +101,10 @@ test.beforeEach(() => {
   mkdirSync(join(home, '.local/bin'), { recursive: true });
   // Both, so that the app never starts a real one
   for (const name of ['codex', 'claude']) {
-    writeFileSync(join(home, '.local/bin', name), AGENT);
+    writeFileSync(
+      join(home, '.local/bin', name),
+      AGENT.replace('SLACK;', () => slackProgram(SLACK_MESSAGES)),
+    );
     chmodSync(join(home, '.local/bin', name), 0o755);
   }
   const verbs = ['Fix', 'Test', 'Speed up', 'Document', 'Rework'];
@@ -590,3 +611,42 @@ test('gets work for somebody whose log is still empty', async () => {
   await expect(page.getByText('148 lines')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`finds the person’s Slack channels and reads them (${scheme})`, async () => {
+    const page = await launch(scheme);
+    const shot = (name: string) =>
+      page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    await expect(page.getByText('148 lines')).toBeVisible();
+    await button('Get more work').click();
+    await expect(button('Read what’s new')).toBeDisabled();
+    await shot('1-before');
+    await button('Find my channels').click();
+    await expect(page.getByText(/Looking at day \d+ of 92/)).toBeVisible();
+    await shot('2-looking');
+    await page.getByRole('checkbox', { name: /#checkout/ }).click();
+    await page
+      .getByLabel('Why #checkout belongs in a review')
+      .fill('Where the new checkout was built');
+    await shot('3-found');
+    await button('Add 1 channel').click();
+    await expect(
+      page.getByRole('checkbox', { name: 'Read #checkout' }),
+    ).toBeChecked();
+    await button('Read what’s new').click();
+    await expect(
+      page.getByText('Reading channel 1 of 1 from Slack'),
+    ).toBeVisible();
+    await shot('4-reading');
+    await expect(
+      page.getByText('Slack has 45 messages for this quarter.'),
+    ).toBeVisible();
+    await expect(page.getByText('it was left in Slack')).toBeVisible();
+    await expect(page.getByLabel('Lines')).toContainText('a step further, 45');
+    await expect(page.getByLabel('Lines')).not.toContainText('Soup');
+    await shot('5-arrived');
+    expect(errors).toEqual([]);
+  });
+}

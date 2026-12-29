@@ -60,18 +60,31 @@ your manager profile says. It doesn't read their reviews, and lists that as a ga
 
 **Settings** has the token, your Slack channels, the agent and where your logs are.
 
-## Choose your Slack channels
+## Get your messages from Slack
 
-**Settings**, then **Channels**, has the same list as
-[`slack channels`](commands.md): whose messages may come into the log, and from which
-channels. To add one, paste its link from Slack and say in a line why it belongs in a
-review. The first time, the app also asks for your Slack member ID.
+The app reads Slack through Codex, on the account Codex is signed in to. For that, Codex has
+to be on this Mac and Slack has to be linked in ChatGPT, under **Settings**, then **Apps**.
+Your company may have to allow it. No agent takes part and nothing is written in Slack: the
+app only asks who you are and searches for your own messages.
 
-Direct messages can't be added, and a private channel only when you tick that it is one.
-For someone who reports to you, it has to be a channel you're both in.
+1. Choose **Get more work**, then **Find my channels**. It goes through what you wrote in
+   public channels in that quarter, and keeps only the names of the channels.
+2. Tick the channels that belong in a review, and say why in a line. Nothing is saved until
+   you choose **Add**.
+3. Choose **Read what's new**.
 
-The app doesn't contact Slack. To bring the messages in, use the
-[import skill](../workflows/import-slack.md), which reads only these channels.
+- **What it reads:** only what you wrote yourself, in the public channels on your list. Other
+  people's names in it become "@someone", and lines you quoted are dropped.
+- **What it never reads:** direct messages, and private channels. For private channels, use
+  the [import skill](../workflows/import-slack.md).
+- **Passwords and keys:** a message that looks like it has one stays in Slack, and the app
+  says how many there were. It goes by patterns, so check what came in.
+- **Where it goes:** the messages pass through OpenAI on their way to this Mac. To go on
+  without Slack, untick **Read** on its card.
+
+**Settings**, then **Channels**, has the same list as [`slack channels`](slack.md). There
+you can add a channel by its link, also a private one or one you share with someone who
+reports to you. The app doesn't read those two kinds itself; the import skill does.
 
 ## Sort a quarter
 
@@ -148,7 +161,8 @@ Both include a list of what the log does not have, so that the draft can say so.
 
 Your work only goes to an AI agent when you sort or write a draft. It goes to the
 agent's provider: OpenAI for Codex, Anthropic for Claude Code. Reading GitHub asks
-GitHub, with your token, and nobody else.
+GitHub, with your token, and nobody else. Reading Slack goes through OpenAI, because
+Codex has the connection.
 
 - **Sorting** sends one line per record, with its kind, repository or channel, date and
   title. For a message, the line has the first 120 characters. When projects exist
@@ -165,7 +179,7 @@ those instructions aside.
 
 ## What it stores
 
-Reading GitHub adds to the log and updates it, the way `fetch` does. Nothing else in
+Reading GitHub and Slack adds to the log and updates it, the way `fetch` and `import` do. Nothing else in
 the app changes the log. Your token is in the profile's `.env`, which only your
 account can read. The app never shows it again and never gives it to an agent.
 

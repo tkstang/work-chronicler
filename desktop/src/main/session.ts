@@ -44,7 +44,7 @@ import {
 } from './log';
 import { describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
-import { readGaps } from './reads';
+import { readGaps, readHere } from './reads';
 import {
   applyAnswer,
   buildRequest,
@@ -592,7 +592,15 @@ export class Session {
     const { person, log, records, period, unreadable } = this.current();
     const quarter = describeQuarter(period);
     return [
-      ...findGaps(log, records, choices, quarter, unreadable, person.report),
+      ...findGaps(
+        log,
+        records,
+        choices,
+        quarter,
+        unreadable,
+        person.report,
+        readHere(person, quarter),
+      ),
       ...readGaps(person, quarter, choices.off),
     ];
   }
