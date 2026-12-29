@@ -160,7 +160,8 @@ Fumadocs site in `documentation/`.
 - [Command reference](documentation/docs/tools/commands.md): every command and flag.
 - [MCP server](documentation/docs/tools/mcp-server.md): client setup and the available tools.
 - [Mac app](documentation/docs/tools/desktop.md): a first version, built from
-  source, that reads GitHub, sorts a quarter into projects and drafts a review.
+  source, that reads GitHub, Jira, Slack and Google Docs, sorts a quarter into
+  projects and drafts a review.
 - [AI skills](documentation/docs/tools/skills.md): what each skill does and how
   skills find your data.
 - [Manager mode](documentation/docs/workflows/manager-mode.md): tracking reports;

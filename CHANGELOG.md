@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   come from, the same one as `slack channels`.
 - The Mac app finds the public Slack channels you wrote in and reads your own
   messages from the ones you pick, through the Slack connection of your Codex.
+- The Mac app can read Google Docs you own through the Drive connection in
+  Codex. It checks ownership before reading text, keeps up to 16 KiB per Doc
+  and uses the quarter when the Doc last changed.
 - The Mac app takes files you add by hand, such as goals or a past review: text,
   Markdown, RTF, Word and HTML. Each is marked as yours, shared or background,
   and stays apart until you tick it into the folder.

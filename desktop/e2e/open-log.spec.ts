@@ -23,6 +23,7 @@ import {
   test,
 } from '@playwright/test';
 
+import { driveProgram } from '../test-support/drive';
 import { FakeGitHub, TOKEN } from '../test-support/github';
 import { FakeJira, JIRA_EMAIL, JIRA_TOKEN } from '../test-support/jira';
 import { type FakeMessage, slackProgram } from '../test-support/slack';
@@ -915,3 +916,35 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('reads Google Docs only for the selected account and remembers it without opting in again', async () => {
+  writeFileSync(
+    join(home, '.local/bin/codex'),
+    AGENT.replace('SLACK;', () => driveProgram),
+  );
+  const page = await launch('dark');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await button('Get more work').click();
+  await button('Find Google accounts').click();
+  await page
+    .getByRole('combobox', { name: 'Google account' })
+    .selectOption('mara@example.com');
+  const tick = page.getByRole('checkbox', {
+    name: 'Read Docs owned by mara@example.com',
+  });
+  await expect(button('Read what’s new')).toBeDisabled();
+  await tick.check();
+  await page.screenshot({ path: test.info().outputPath('google-docs.png') });
+  await button('Read what’s new').click();
+  await expect(
+    page.getByText('Google Docs has 1 document for this quarter.'),
+  ).toBeVisible();
+  await expect(page.getByLabel('Lines')).toContainText(
+    'Split checkout proposal',
+  );
+  await button('Get more work').click();
+  await expect(tick).not.toBeChecked();
+  await expect(button('Read what’s new')).toBeDisabled();
+  expect(errors).toEqual([]);
+});

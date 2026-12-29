@@ -14,8 +14,10 @@ import type {
   ReadSource,
   Start,
 } from '../shared/types';
-import type { OpenSlack } from './codex-slack';
+import { findProgram } from './agent';
+import { openDrive, type OpenDrive, type OpenSlack } from './codex-apps';
 import { GitHubReader } from './from-github';
+import { GoogleDocsReader } from './from-google-docs';
 import { JiraReader } from './from-jira';
 import { SlackReader } from './from-slack';
 import type { Person } from './log';
@@ -61,15 +63,18 @@ export interface SourceReader {
 export class Setup {
   private readonly github = new GitHubReader();
   private readonly jira = new JiraReader();
+  private readonly docs: GoogleDocsReader;
   private readonly slack: SlackReader;
   private readonly readers: Record<ReadSource, SourceReader>;
   private running: AbortController | null = null;
 
-  constructor(openSlack: OpenSlack) {
+  constructor(openSlack: OpenSlack, drive: OpenDrive = openDrive) {
+    this.docs = new GoogleDocsReader(drive);
     this.slack = new SlackReader(openSlack);
     this.readers = {
       github: this.github,
       jira: this.jira,
+      'google-docs': this.docs,
       slack: this.slack,
     };
   }
@@ -81,6 +86,10 @@ export class Setup {
       report: target?.person.report ?? false,
       github: this.github.start(target),
       jira: this.jira.start(target),
+      googleDocs: {
+        account: target?.config.googleDocs?.account ?? null,
+        codex: findProgram('codex') !== null,
+      },
       slack: this.slack.start(target),
       ...recentQuarters(new Date()),
       folder: getWorkspaceRoot().replace(homedir(), '~'),
@@ -116,6 +125,12 @@ export class Setup {
   ): Promise<{ projects: JiraProject[]; problems: string[] }> {
     return this.run(this.jira, (signal) =>
       this.jira.look(findTarget(personId), period, signal),
+    );
+  }
+
+  driveAccounts(personId?: string): Promise<string[]> {
+    return this.run(this.docs, (signal) =>
+      this.docs.accounts(findTarget(personId), signal),
     );
   }
 

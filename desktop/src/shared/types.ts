@@ -205,7 +205,7 @@ export interface FilesAdded {
 }
 
 /** The sources the app reads itself */
-export type ReadSource = 'github' | 'jira' | 'slack';
+export type ReadSource = Source;
 
 /** What there is to read work with, before anything is read */
 export interface Start {
@@ -230,6 +230,7 @@ export interface Start {
     /** The projects in the settings */
     projects: string[];
   };
+  googleDocs: { account: string | null; codex: boolean };
   slack: {
     /** Codex is on this Mac: it has the connection to Slack */
     codex: boolean;
@@ -355,6 +356,7 @@ export interface Bridge {
     quarter: string,
     personId?: string,
   ): Promise<Reply<{ projects: JiraProject[]; problems: string[] }>>;
+  driveAccounts(personId?: string): Promise<Reply<string[]>>;
   slack(personId: string): Promise<Reply<Slack>>;
   addChannel(personId: string, channel: NewChannel): Promise<Reply<Slack>>;
   removeChannel(personId: string, id: string): Promise<Reply<Slack>>;

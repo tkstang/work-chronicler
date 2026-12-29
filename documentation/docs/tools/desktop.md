@@ -1,12 +1,12 @@
 ---
 title: Mac app
-description: "A Mac app that reads your GitHub and Jira work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review."
+description: "A Mac app that reads GitHub, Jira, Slack and Google Docs into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review."
 ---
 
 # Mac app
 
-An early Mac app for a work log without a terminal. It reads your GitHub and
-Jira work into a log, or opens the one the command line has made. It sorts a quarter into projects
+An early Mac app for a work log without a terminal. It reads GitHub, Jira,
+Slack and Google Docs into a log, or opens the one the command line has made. It sorts a quarter into projects
 and lets you put the result right. Then it puts the work you choose in a folder, and
 has your agent write a self-review or a report's review from it. There is no
 download yet: you build it from source.
@@ -126,6 +126,32 @@ app only asks who you are and searches for your own messages.
 you can add a channel by its link, also a private one or one you share with someone who
 reports to you. The app doesn't read those two kinds itself; the import skill does.
 
+## Add Google Docs you own
+
+Start with a log of your own. Link Google Drive in ChatGPT under **Settings**,
+then **Apps**, using the account Codex is signed in to on this Mac.
+
+1. Choose **Get more work** and pick a quarter.
+2. Under **Google Docs**, choose **Find Google accounts**. This lists linked
+   accounts without opening Docs. If you have several, choose one. If your
+   profile already has a [Google account](google-docs.md), the app shows it instead.
+3. Tick **Read Docs owned by** the address shown. Check the other sources
+   selected on this screen, then choose **Read what’s new**.
+
+The app saves the owner address in your profile. You choose whether to read
+Docs each time. It checks that Drive lists you as the sole owner before
+requesting text. Shared drives and other people's Docs are excluded.
+For someone who reports to you, use the [import skill](../workflows/import-google-docs.md).
+
+The Doc's last edit determines its quarter in UTC. Reading again updates
+changed Docs by file ID. A later edit can move a Doc into another quarter.
+The log keeps the title and up to 16 KiB of text. Ownership alone doesn't
+tell the agent who wrote it.
+
+The app counts Docs it couldn't verify or read as gaps. It also skips empty
+text and titles or excerpts that look like they contain a password or key.
+Check what came in before sorting. **Stop** keeps completed batches.
+
 ## Sort a quarter
 
 1. Pick a person and a quarter at the top. A manager profile lists each report.
@@ -224,7 +250,9 @@ Both include a list of what the log does not have, so that the draft can say so.
 Your work only goes to an AI agent when you sort or write a draft. It goes to the
 agent's provider: OpenAI for Codex, Anthropic for Claude Code. Reading GitHub asks
 GitHub, and reading Jira asks the address you gave, each with its own token, and nobody
-else. Reading Slack goes through OpenAI, because Codex has the connection.
+else. Reading Slack and Google Docs goes through OpenAI using your Codex
+connections. For Docs, the text passes through OpenAI before the app cuts it
+to an excerpt on your Mac.
 
 - **Sorting** sends one line per record, with its kind, repository or channel, date and
   title. For a message, the line has the first 120 characters. When projects exist
@@ -241,7 +269,7 @@ those instructions aside.
 
 ## What it stores
 
-Reading GitHub, Jira and Slack adds to the log and updates it, the way `fetch` and `import`
+Reading GitHub, Jira, Slack and Google Docs adds to the log and updates it, the way `fetch` and `import`
 do. Nothing else in the app changes the log. Your tokens are in the profile's `.env`, which
 only your account can read. The app never shows them again and never gives them to an agent.
 

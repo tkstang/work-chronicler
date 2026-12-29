@@ -4,7 +4,7 @@ Applies inside `desktop/`. The repository-root AGENTS file stays authoritative.
 
 ## What it is
 
-An Electron app that reads GitHub and Jira into a work log or opens the one the command
+An Electron app that reads GitHub, Jira, Slack and Google Docs into a work log or opens the one the command
 line made, has the user's own Codex or Claude Code sort one quarter into
 projects, and remembers the user's corrections. `src/main` does all the work, `src/preload` is the only
 door between it and the window, and `src/renderer` shows what it is told.
@@ -33,10 +33,14 @@ door between it and the window, and `src/renderer` shows what it is told.
 - **The agent gets no tools.** It runs in an empty folder on its existing
   sign-in, and the text goes in over standard input. The app never handles its
   sign-in.
-- **`codex-slack.ts` is the only way to Slack.** The connection it uses could also
-  post and delete, so it offers two questions and no general call. What comes back
+- **`codex-apps.ts` is the only way to Slack and Drive.** The connection it uses could also
+  post and delete, so it exposes only two Slack reads and three Drive reads. What comes back
   is checked again in `slack-messages.ts` and by `src/core/import/`: the person's
   own words, from public channels on their list.
+- **Read Google Docs only for the selected individual profile.** Check the linked
+  account, then the Doc’s ID, owner, MIME type, shared drive and modification time
+  before asking for text. Keep only a capped excerpt, with unverified authorship.
+  Never show connector errors or pass link IDs to the renderer.
 - **Tokens stay in the main process.** One goes from the window to
   `Setup.connectGitHub` or `connectJira` once and into the profile's `.env`, and
   never back, into an agent's environment, a log line or an error. Jira's goes

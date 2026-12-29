@@ -123,7 +123,7 @@ export function Settings({
       {start && (
         <JiraSettings start={start} personId={personId} setStart={setStart} />
       )}
-      {personId && <SlackSettings personId={personId} />}
+      {personId && <SlackSettings key={personId} personId={personId} />}
       <section aria-label="Agent" {...stylex.props(styles.row)}>
         <h2 {...stylex.props(styles.h2)}>Agent</h2>
         <div>

@@ -1,18 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { runImport } from '@core/import/index';
 import { serializeImportedRecord } from '@core/import/record-file';
 import { checkSourceRules } from '@core/import/sources';
 import { scanImportedRecords } from '@storage/reader';
-import { ensureDirectory } from '@storage/writer';
 import type { ImportedRecord, ImportSubject } from '@wc-types/imported-record';
-import type { SlackSettings } from '@wc-types/slack';
 
 import type { FoundChannel, Start } from '../shared/types';
 import { findProgram } from './agent';
-import type { OpenSlack, SlackLink } from './codex-slack';
+import type { OpenSlack, SlackLink } from './codex-apps';
+import { importBatch } from './import-batch';
 import { describeQuarter } from './period';
 import { ProblemError } from './problem';
 import { saveRead } from './reads';
@@ -238,8 +232,7 @@ export class SlackReader implements SourceReader {
       importBatch(
         now.map(({ record }) => record),
         person.workLog,
-        settings,
-        subject,
+        { sources: { slack: settings }, target: subject },
       );
       for (const { place } of now) count(place);
     };
@@ -384,39 +377,3 @@ const storedMessages = (
       },
     ]),
   );
-
-/** Store a batch the way the import skill does, through the same checks */
-function importBatch(
-  batch: Buffer[],
-  workLog: string,
-  settings: SlackSettings,
-  target: ImportSubject,
-): void {
-  const stagingDir = mkdtempSync(join(tmpdir(), 'wc-slack-'));
-  try {
-    for (const [i, record] of batch.entries())
-      writeFileSync(join(stagingDir, `${i + 1}.md`), record, { mode: 0o600 });
-    ensureDirectory(workLog);
-    const result = runImport({
-      mode: 'import',
-      stagingDir,
-      workLogRoot: workLog,
-      target,
-      sources: { slack: settings },
-    });
-    for (const warning of result.warnings) console.error(warning);
-    if (result.ok) return;
-    const [issue] = result.issues;
-    throw issue?.code === 'IMPORT_IN_PROGRESS'
-      ? new ProblemError(
-          'The log is being changed',
-          'A work-chronicler import or filter run is under way. Try again when it’s done.',
-        )
-      : new ProblemError(
-          'Slack messages couldn’t be stored',
-          issue ? `${issue.message} (${issue.code})` : '',
-        );
-  } finally {
-    rmSync(stagingDir, { recursive: true, force: true });
-  }
-}

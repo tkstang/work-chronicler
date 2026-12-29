@@ -16,6 +16,7 @@ const SOURCES: Record<ReadSource, { name: string; one: string; many: string }> =
       many: 'changes or reviews',
     },
     jira: { name: 'Jira', one: 'ticket', many: 'tickets' },
+    'google-docs': { name: 'Google Docs', one: 'document', many: 'documents' },
     slack: { name: 'Slack', one: 'message', many: 'messages' },
   };
 

@@ -12,6 +12,7 @@ import type {
 } from '../shared/types';
 import { type CardProps, type Plan, styles as card, type Work } from './Card';
 import { GitHubCard } from './GitHubCard';
+import { GoogleDocsCard } from './GoogleDocsCard';
 import { JiraCard } from './JiraCard';
 import { SlackCard } from './SlackCard';
 import { color } from './tokens.stylex';
@@ -117,6 +118,7 @@ const CARDS: [ReadSource, (props: CardProps) => React.ReactNode][] = [
   ['github', GitHubCard],
   ['jira', JiraCard],
   ['slack', SlackCard],
+  ['google-docs', GoogleDocsCard],
 ];
 
 const total = (counts: Counts) =>
