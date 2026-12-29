@@ -1,4 +1,15 @@
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  session,
+  shell,
+} from 'electron';
 import { z } from 'zod';
 
 import type { AgentName, Agents, Reply } from '../shared/types';
@@ -23,6 +34,20 @@ const EditSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('rename'), id: Id, name: Id }),
   z.strictObject({ type: z.literal('merge'), from: Id, into: Id }),
   z.strictObject({ type: z.literal('tick'), place: Id, on: z.boolean() }),
+  z.strictObject({
+    type: z.literal('leave-out'),
+    keys: z.array(Id).max(100_000),
+    out: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal('row'), id: Id, on: z.boolean() }),
+  z.strictObject({
+    type: z.literal('credit'),
+    key: Id,
+    credit: z
+      .enum(['delivered', 'reviewed', 'helped', 'background'])
+      .nullable(),
+  }),
+  z.strictObject({ type: z.literal('say'), id: Id, text: Id }),
 ]);
 
 /** Answer the window, with a problem it can show instead of an exception */
@@ -49,6 +74,40 @@ function handle<T>(channel: string, work: (...args: unknown[]) => T): void {
   );
 }
 
+/** Save the folder where the person says, never over something else */
+async function saveFolder(revision: number): Promise<string | null> {
+  // Before the person picks a place, and again after: much can change while
+  // that window is open
+  work.handOver(revision);
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Save the folder in',
+    buttonLabel: 'Save here',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  const [parent] = filePaths;
+  if (canceled || !parent) return null;
+  const { name, files } = work.handOver(revision);
+  for (let n = 1; ; n++) {
+    const folder = join(parent, n === 1 ? name : `${name} (${n})`);
+    try {
+      mkdirSync(folder);
+      for (const { path, text } of files) {
+        mkdirSync(dirname(join(folder, path)), { recursive: true });
+        writeFileSync(join(folder, path), text);
+      }
+      return folder;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw new ProblemError(
+        'The folder couldn’t be saved',
+        (error as Error).message,
+        'failed',
+        { cause: error },
+      );
+    }
+  }
+}
+
 async function agents(choose?: AgentName): Promise<Agents> {
   if (choose) chooseAgent(choose);
   const found = await findAgents();
@@ -73,6 +132,14 @@ if (!app.requestSingleInstanceLock()) {
     return null;
   });
   handle('settle', (use) => work.settle(z.boolean().parse(use)));
+  const Revision = z.number();
+  handle('folder', () => work.folder());
+  handle('find', (words) => work.find(Id.parse(words)));
+  handle('save-folder', (revision) => saveFolder(Revision.parse(revision)));
+  handle('copy-folder', (revision) => {
+    clipboard.writeText(work.handOver(Revision.parse(revision)).text);
+    return null;
+  });
   handle('agents', (choose) => agents(Agent.optional().parse(choose)));
   handle('open-link', async (key) => {
     const url = work.link(Id.parse(key));

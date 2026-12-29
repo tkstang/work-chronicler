@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ROUTINE, type SortMode } from '../shared/types';
+import { NONE, ROUTINE, type SortMode, UNSORTED } from '../shared/types';
 import type { Choices } from './choices';
 import type { LogRecord } from './log';
 import { ProblemError } from './problem';
@@ -27,13 +27,36 @@ export const isOff = (
   off: string[],
 ): boolean => off.includes(record.source) || off.includes(record.place);
 
-/** Projects that sorting everything again leaves as they are */
-const keptIds = (choices: Choices) =>
-  new Set(choices.projects.filter((p) => p.kept).map((p) => p.id));
+/** The row a record is in */
+export function rowOf(key: string, choices: Choices): string {
+  const place = choices.placed[key];
+  return place === undefined ? UNSORTED : (place ?? NONE);
+}
+
+/**
+ * The one rule for what may be in a request or the folder: nothing that is
+ * hidden, unticked, or left out by itself or with its project
+ */
+export function mayGo(choices: Choices): (record: LogRecord) => boolean {
+  const out = new Set(choices.out);
+  const rowsOut = new Set(choices.rowsOut);
+  return (record) =>
+    !record.hidden &&
+    !isOff(record, choices.off) &&
+    !out.has(record.key) &&
+    !rowsOut.has(rowOf(record.key, choices));
+}
+
+/**
+ * Projects that sorting everything again leaves as they are: the person
+ * named or merged them, or said what they did there
+ */
+const keptIds = ({ projects, said }: Pick<Choices, 'projects' | 'said'>) =>
+  new Set(projects.filter((p) => p.kept || said[p.id]).map((p) => p.id));
 
 /**
  * Build a request from nothing but what is still in: a record that is
- * unticked or hidden is in no line and in no example. A project is described
+ * unticked, left out or hidden is in no line and in no example. A project is described
  * by examples only, because its name can come from a title that has been
  * unticked since.
  */
@@ -43,7 +66,7 @@ export function buildRequest(
   mode: SortMode,
   months: string,
 ): SortRequest {
-  const sendable = records.filter((r) => !r.hidden && !isOff(r, choices.off));
+  const sendable = records.filter(mayGo(choices));
   const moved = new Set(choices.moved);
   const kept = keptIds(choices);
   const movedInto = new Set(choices.moved.map((key) => choices.placed[key]));
@@ -54,12 +77,14 @@ export function buildRequest(
       : !moved.has(r.key) && !kept.has(choices.placed[r.key] ?? ''),
   );
   const existing = choices.projects
-    .filter((p) => mode === 'new' || p.kept || movedInto.has(p.id))
+    .filter((p) => mode === 'new' || kept.has(p.id) || movedInto.has(p.id))
     .map((project) => ({
       project,
       titles: sendable
         .filter((r) => choices.placed[r.key] === project.id)
-        .filter((r) => mode === 'new' || project.kept || moved.has(r.key))
+        .filter(
+          (r) => mode === 'new' || kept.has(project.id) || moved.has(r.key),
+        )
         .map((r) => r.title),
     }))
     .filter(({ titles }) => titles.length > 0);
@@ -135,6 +160,9 @@ export function nextProjectId(choices: Choices): string {
   const used = [
     ...choices.projects.map((p) => p.id),
     ...Object.values(choices.placed),
+    // What was said about a project that is gone isn't about the next one
+    ...choices.rowsOut,
+    ...Object.keys(choices.said),
   ].map((id) => Number(/^p(\d+)$/.exec(id ?? '')?.[1] ?? 0));
   return `p${Math.max(0, ...used) + 1}`;
 }
@@ -181,10 +209,12 @@ export function applyAnswer(
     Object.entries(choices.placed).filter(([key]) => !sent.has(key)),
   );
   const stillUsed = new Set(Object.values(placed));
+  const kept = keptIds(choices);
   const projects = choices.projects.filter(
-    (p) => request.mode === 'new' || p.kept || stillUsed.has(p.id),
+    (p) => request.mode === 'new' || kept.has(p.id) || stillUsed.has(p.id),
   );
 
+  const known = new Set(projects.map((p) => p.id));
   const byName = new Map(projects.map((p) => [p.name.toLowerCase(), p.id]));
   let next = Number(nextProjectId(choices).slice(1));
   for (const { name: rawName, about, records } of answer.projects) {
@@ -195,9 +225,21 @@ export function applyAnswer(
     if (id === undefined) {
       id = `p${next++}`;
       byName.set(name.toLowerCase(), id);
-      projects.push({ id, name, about: tidy(about, 300), kept: false });
+      projects.push({
+        id,
+        name,
+        about: tidy(about, 300),
+        kept: false,
+        named: false,
+      });
     }
     put(records, id);
+    const project = projects.find((p) => p.id === id);
+    if (project && !known.has(id))
+      project.from = [
+        ...(project.from ?? []),
+        ...records.flatMap((n) => request.keys[n - 1] ?? []),
+      ];
   }
   for (const { id, records } of answer.existing) {
     const project = request.projects[Number(/^P(\d+)$/.exec(id)?.[1] ?? 0) - 1];
@@ -223,16 +265,17 @@ export function applyAnswer(
     }
   }
   return {
-    choices: { ...choices, projects: dropEmpty(projects, placed), placed },
+    choices: dropEmpty({ ...choices, projects, placed }),
     unclear,
   };
 }
 
-/** Projects that hold something, or that the person named */
-export function dropEmpty(
-  projects: Choices['projects'],
-  placed: Choices['placed'],
-): Choices['projects'] {
-  const used = new Set(Object.values(placed));
-  return projects.filter((p) => p.kept || used.has(p.id));
+/** Only the projects that hold something, or that the person made theirs */
+export function dropEmpty(choices: Choices): Choices {
+  const used = new Set(Object.values(choices.placed));
+  const kept = keptIds(choices);
+  return {
+    ...choices,
+    projects: choices.projects.filter((p) => kept.has(p.id) || used.has(p.id)),
+  };
 }

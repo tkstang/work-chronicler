@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -178,6 +179,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Sort into projects' }).click();
     await expect(page.getByText('Claude Code is sorting')).toBeVisible();
     await expect(project('New checkout')).toContainText('1 change');
+    await project('New checkout').click();
     expect(readFileSync(join(home, 'sent-claude'), 'utf-8')).toContain(
       'old phones',
     );
@@ -206,6 +208,112 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('leaves things out, finds them and hands the folder over', async () => {
+  addChange(ws.mine, 500, 'Fix the checkout for Redwood', { date: at(40) });
+  const errors: string[] = [];
+  const page = await launch('light');
+  page.on('pageerror', (error) => errors.push(error.message));
+  const shot = (name: string) =>
+    page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  const folder = page.getByRole('region', { name: 'The folder' });
+  const tab = (name: string | RegExp) =>
+    page
+      .getByRole('navigation', { name: 'Folder' })
+      .getByRole('button', { name });
+
+  await page.getByRole('button', { name: 'Sort into projects' }).click();
+  await expect(tab('Folder 137')).toBeVisible();
+  // Routine upkeep is set aside
+  await expect(tab('Left out 12')).toBeVisible();
+  await shot('1-folder');
+
+  const receipts = page.getByRole('checkbox', {
+    name: 'Receipt retries in the folder',
+  });
+  await receipts.click();
+  await expect(receipts).not.toBeChecked();
+  await expect(tab('Folder 82')).toBeVisible();
+
+  await tab('Find').click();
+  await page.getByLabel('Words to find').fill('redwood');
+  await page.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(folder.getByText('1 record, 0 in the folder')).toBeVisible();
+  await shot('2-find');
+
+  // The agent named the project when that record was still in
+  await tab(/^Folder/).click();
+  await page
+    .getByRole('button', { name: 'Keep the name “New checkout”' })
+    .click();
+  await expect(folder.getByText('all right as a name')).toBeHidden();
+
+  await page.locator('[aria-pressed]', { hasText: 'New checkout' }).click();
+  await page
+    .getByLabel('What you did in “Test the checkout, step 1”')
+    .selectOption('helped');
+  await page
+    .getByLabel('What you did, in a sentence')
+    .fill('I led the checkout');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Save', exact: true }),
+  ).toBeHidden();
+  await shot('3-project');
+
+  await tab(/Left out/).click();
+  await expect(folder.getByText('Fix the checkout for Redwood')).toBeVisible();
+  await shot('4-left-out');
+  await tab('As sent').click();
+  await folder
+    .locator('summary', { hasText: 'evidence/new-checkout.md' })
+    .click();
+  await expect(folder.getByText('I led the checkout')).toBeVisible();
+  await shot('5-as-sent');
+
+  // The system's own window for picking a folder can't be clicked in a test
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () =>
+      Promise.resolve({ canceled: false, filePaths: [path] });
+  }, home);
+  for (const name of ['mara Q3 2026', 'mara Q3 2026 (2)']) {
+    await page.getByRole('button', { name: 'Save folder' }).click();
+    await expect(page.getByText(`Saved in ${join(home, name)}`)).toBeVisible();
+  }
+  const saved = join(home, 'mara Q3 2026');
+  expect(readdirSync(join(saved, 'evidence')).sort()).toEqual([
+    'new-checkout.md',
+    'no-project.md',
+    'search-speed.md',
+  ]);
+  const checkout = readFileSync(
+    join(saved, 'evidence/new-checkout.md'),
+    'utf-8',
+  );
+  expect(checkout).toContain('In mara’s own words: I led the checkout');
+  expect(checkout).not.toContain('Redwood');
+
+  await page.getByRole('button', { name: 'Copy as one text' }).click();
+  await expect(page.getByText('Copied')).toBeVisible();
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect(copied).toContain(checkout);
+  expect(copied).toContain('Write: a self-review');
+
+  // A filter that is saved while that window is open counts too
+  await app.evaluate(
+    ({ dialog }, [path, filtered]) => {
+      dialog.showOpenDialog = () => {
+        process.getBuiltinModule('node:fs').mkdirSync(filtered);
+        return Promise.resolve({ canceled: false, filePaths: [path] });
+      };
+    },
+    [home, join(ws.mine, 'filtered')] as const,
+  );
+  await page.getByRole('button', { name: 'Save folder' }).click();
+  await expect(page.getByText('Your saved filter has changed')).toBeVisible();
+  expect(existsSync(join(home, 'mara Q3 2026 (3)'))).toBe(false);
+  expect(errors).toEqual([]);
+});
 
 test('says so when there is no log, and makes nothing', async () => {
   const empty = join(home, 'no-such-workspace');

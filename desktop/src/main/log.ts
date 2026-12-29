@@ -41,6 +41,8 @@ export interface Person {
   workLog: string;
   /** Where this app keeps the person's choices, beside the log */
   choicesDir: string;
+  /** Somebody who reports to the person using the app */
+  report: boolean;
   /** Reviews by anyone else are not this person's */
   github: string | undefined;
 }
@@ -58,11 +60,17 @@ export interface LogRecord {
   url: string | null;
   /** Merged or resolved */
   done: boolean;
+  /** How it ended, in words: "merged", "approved" */
+  state: string;
+  /** What it says, on one line and cut short */
+  text: string;
+  /** When an import skill read it at its source */
+  capturedAt: string | null;
   hidden: boolean;
 }
 
 /** A title can hold line breaks; a request has one line per record */
-const oneLine = (text: string, max: number) => {
+export const oneLine = (text: string, max: number) => {
   const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
   const chars = [...line];
   return chars.length > max
@@ -75,6 +83,21 @@ const oneLine = (text: string, max: number) => {
 const MAX_TITLE = 200;
 /** How much of a message is its "start" */
 const MAX_MESSAGE = 120;
+/** How much of each kind goes into the folder, in characters */
+export const MAX_TEXT = {
+  change: 600,
+  review: 600,
+  message: 1000,
+  document: 1500,
+};
+/** Pull request templates explain themselves in comments nobody sees */
+const withoutComments = (text: string) => text.replace(/<!--[\s\S]*?-->/g, ' ');
+const REVIEW_STATES = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'asked for changes',
+  COMMENTED: 'commented',
+  DISMISSED: 'reviewed',
+};
 
 export function listPeople(): {
   people: Person[];
@@ -106,6 +129,7 @@ export function listPeople(): {
               report.id,
               'desktop',
             ),
+            report: true,
             github: report.github,
           });
         }
@@ -117,6 +141,7 @@ export function listPeople(): {
           note: `Your own work, in ${profile}`,
           workLog: getOutputDirectory(config, getProfileConfigPath(profile)),
           choicesDir: join(getProfileDir(profile), 'desktop'),
+          report: false,
           github: config.github.username || undefined,
         });
       }
@@ -160,7 +185,7 @@ async function readDirectory(
     (countFiles(join(dir, DIRECTORIES.JIRA)) - tickets.length) +
     imported.skipped.length;
 
-  for (const { frontmatter: pr } of prs) {
+  for (const { frontmatter: pr, body } of prs) {
     add({
       key: `change:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
       kind: 'change',
@@ -171,6 +196,9 @@ async function readDirectory(
       title: oneLine(pr.title, MAX_TITLE),
       url: pr.url,
       done: pr.mergedAt !== null,
+      state: pr.state === 'closed' ? 'closed without merging' : pr.state,
+      text: oneLine(withoutComments(body), MAX_TEXT.change),
+      capturedAt: null,
     });
   }
   for (const { frontmatter } of splitReviewRecordsByReviewer(reviews, github)
@@ -183,7 +211,15 @@ async function readDirectory(
       const quarter = quarterOf(new Date(date).toISOString());
       if (!first.has(quarter)) first.set(quarter, date);
     }
-    for (const date of first.values()) {
+    for (const [quarter, date] of first) {
+      const inQuarter = (day: string) =>
+        quarterOf(new Date(day).toISOString()) === quarter;
+      const reviews = frontmatter.reviews.filter((r) =>
+        inQuarter(r.submittedAt),
+      );
+      const comments = frontmatter.comments.filter((c) =>
+        inQuarter(c.createdAt),
+      );
       add({
         key: `review:${pr.org}/${pr.repository}#${pr.prNumber}`.toLowerCase(),
         kind: 'review',
@@ -194,6 +230,14 @@ async function readDirectory(
         title: oneLine(pr.title, MAX_TITLE),
         url: pr.url,
         done: false,
+        state:
+          [...new Set(reviews.map((r) => REVIEW_STATES[r.state]))].join(', ') ||
+          'commented',
+        text: oneLine(
+          [...reviews, ...comments].map((entry) => entry.body).join(' '),
+          MAX_TEXT.review,
+        ),
+        capturedAt: null,
       });
     }
   }
@@ -208,6 +252,9 @@ async function readDirectory(
       title: oneLine(`${ticket.key} ${ticket.summary}`, MAX_TITLE),
       url: ticket.url,
       done: ticket.resolvedAt !== null,
+      state: oneLine(ticket.status, 40),
+      text: '',
+      capturedAt: null,
     });
   }
   for (const { frontmatter: record, body } of imported.records) {
@@ -227,8 +274,16 @@ async function readDirectory(
         record.type === 'document'
           ? oneLine(record.document.title, MAX_TITLE)
           : oneLine(body, MAX_MESSAGE),
-      url: record.url,
+      // An import skill may leave out the address, but the ID gives it
+      url:
+        record.url ??
+        (record.source === 'google-docs'
+          ? `https://docs.google.com/document/d/${record.sourceId}`
+          : null),
       done: false,
+      state: record.type === 'document' ? 'owned' : 'written',
+      text: oneLine(body, MAX_TEXT[record.type]),
+      capturedAt: record.capturedAt,
     });
   }
   return { records, unreadable };
