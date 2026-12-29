@@ -1,3 +1,5 @@
+import { StringDecoder } from 'node:string_decoder';
+
 import { updateGoogleDocsSettings } from '@config/google-docs-config';
 import { serializeImportedRecord } from '@core/import/record-file';
 import { scanImportedRecords } from '@storage/reader';
@@ -45,17 +47,19 @@ const Doc = z.object({
   paragraphs: z.array(z.object({ text: z.string() })),
 });
 
-/** Keep whole lines, or whole words if even the first line is too long. */
+/** Prefer whole lines, then words, then complete UTF-8 characters. */
 function excerpt(text: string) {
   const bytes = Buffer.from(text);
   if (bytes.length <= MAX_DOCUMENT_EXCERPT_BYTES)
     return { body: text, truncated: false };
-  const prefix = bytes.subarray(0, MAX_DOCUMENT_EXCERPT_BYTES).toString();
+  // write() holds back any partial character at the byte limit.
+  const prefix = new StringDecoder('utf8').write(
+    bytes.subarray(0, MAX_DOCUMENT_EXCERPT_BYTES),
+  );
   const lines = prefix.slice(0, prefix.lastIndexOf('\n') + 1);
-  return {
-    body: lines.trim() ? lines : prefix.slice(0, prefix.lastIndexOf(' ') + 1),
-    truncated: true,
-  };
+  if (lines.trim()) return { body: lines, truncated: true };
+  const words = prefix.slice(0, prefix.lastIndexOf(' ') + 1);
+  return { body: words.trim() ? words : prefix, truncated: true };
 }
 
 function own(target: Target | null) {

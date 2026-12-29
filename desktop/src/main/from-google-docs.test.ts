@@ -146,6 +146,18 @@ it('preserves the stored excerpt, marks ownership without authorship and updates
   expect(records().map((r) => r.body)).toEqual(['New plan']);
 });
 
+it('keeps complete UTF-8 characters when a long paragraph has no spaces or line breaks', async () => {
+  link.text = async () => ({
+    documentId: id,
+    paragraphs: [{ text: '文'.repeat(6000) }],
+  });
+  expect(await read()).toMatchObject({ counts: { document: 1 }, missed: 0 });
+  expect(records()[0]).toMatchObject({
+    body: '文'.repeat(5461), // 16,383 bytes. The next character needs three.
+    frontmatter: { document: { truncated: true } },
+  });
+});
+
 it('never searches for a report, an unlinked owner or a different owner on a configured log', async () => {
   const search = vi.spyOn(link, 'search');
   await expect(read(account, 'report:team/joss-pell')).rejects.toThrow(
