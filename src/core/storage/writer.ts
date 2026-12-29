@@ -1,5 +1,13 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import type { PullRequest } from '@wc-types/pr';
 import type { PRReviewRecord } from '@wc-types/pr-review';
@@ -18,7 +26,9 @@ export type MarkdownFrontmatter = PullRequest | JiraTicket | PRReviewRecord;
  * Write a markdown file with YAML frontmatter.
  *
  * Creates parent directories if they don't exist. The frontmatter
- * is serialized as YAML with double-quoted strings for consistency.
+ * is serialized as YAML with double-quoted strings for consistency. The file
+ * is replaced in one step: a write that fails (a full disk) or is cut short
+ * leaves the earlier one, which can hold reviews no fetch brings back.
  *
  * @param filePath - Absolute path where the file should be written
  * @param frontmatter - Structured data to serialize as YAML frontmatter
@@ -44,7 +54,17 @@ export function writeMarkdownFile(
     mkdirSync(dir, { recursive: true });
   }
 
-  writeFileSync(filePath, serializeMarkdownFile(frontmatter, body), 'utf-8');
+  // Not a name that ends in `.md`, so a leftover is never read as a record
+  const temp = join(dir, `.${basename(filePath)}.${process.pid}.tmp`);
+  try {
+    writeFileSync(temp, serializeMarkdownFile(frontmatter, body), 'utf-8');
+    // Somebody may have closed the earlier one to other accounts
+    if (existsSync(filePath)) chmodSync(temp, statSync(filePath).mode);
+    renameSync(temp, filePath);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 /**

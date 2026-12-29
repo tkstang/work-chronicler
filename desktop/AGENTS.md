@@ -4,14 +4,16 @@ Applies inside `desktop/`. The repository-root AGENTS file stays authoritative.
 
 ## What it is
 
-An Electron app that opens the work log the command line made, has the user's
-own Codex or Claude Code sort one quarter into projects, and remembers the
-user's corrections. `src/main` does all the work, `src/preload` is the only
+An Electron app that reads GitHub into a work log or opens the one the command
+line made, has the user's own Codex or Claude Code sort one quarter into
+projects, and remembers the user's corrections. `src/main` does all the work, `src/preload` is the only
 door between it and the window, and `src/renderer` shows what it is told.
 
 ## Rules
 
-- **Never write to a work log.** The app keeps its choices beside it, in the
+- **Only `setup.ts` and `github.ts` write to a work log,** and only what GitHub
+  says, with `src/core/`'s writers and under the work-log lock. Nothing the
+  user does with a record changes it. The app keeps its choices beside it, in the
   profile's (or the report's) `desktop/<quarter>.json`, and drafts in `outputs/`,
   each with the folder it was made from. It never writes over a draft.
 - **Read a log with `src/core/`**, not with code of its own. The app bundles
@@ -24,12 +26,16 @@ door between it and the window, and `src/renderer` shows what it is told.
 - **The user wins.** Nothing the agent answers may undo a rename, a merge or a
   move, and an answer that comes after a change is thrown away.
 - **The agent gets no tools.** It runs in an empty folder on its existing
-  sign-in, and the text goes in over standard input. The app never handles a
-  sign-in or a credential.
+  sign-in, and the text goes in over standard input. The app never handles its
+  sign-in.
+- **The GitHub token stays in the main process.** It goes from the window to
+  `Setup.connect` once and into the profile's `.env`, and never back, into an
+  agent's environment, a log line or an error.
 - **The window imports no Electron and no Node.** It gets no file paths beyond
   those in an error message.
 - Style with StyleX and the colors in `src/renderer/tokens.stylex.ts`.
-- Use invented data only, from `test-support/workspace.ts`. For a manual run,
+- Use invented data only, from `test-support/`. `github.ts` there answers for
+  GitHub, so no test reaches the real one. For a manual run,
   set `WORK_CHRONICLER_HOME` to a temporary directory.
 
 ## Commands

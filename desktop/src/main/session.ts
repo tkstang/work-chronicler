@@ -44,6 +44,7 @@ import {
 } from './log';
 import { describeQuarter, quarterOf } from './period';
 import { ProblemError } from './problem';
+import { readGaps } from './reads';
 import {
   applyAnswer,
   buildRequest,
@@ -109,6 +110,8 @@ export class Session {
   private prepared: (SortRequest & { id: string; revision: number }) | null =
     null;
   private revision = 0;
+  /** The log was written to, so what is kept of it is out of date */
+  private stale = false;
   /** Counts the reads, to tell the latest from one that ends late */
   private reads = 0;
   private running: AbortController | null = null;
@@ -133,7 +136,7 @@ export class Session {
           )
         : new ProblemError(
             'There’s no work log on this Mac yet',
-            'This first version opens a log that the work-chronicler command line has made. Setting one up here comes later.',
+            'Connect GitHub to start one.',
             'no-log',
           );
     }
@@ -142,6 +145,7 @@ export class Session {
       opened?.person.id === person.id &&
       periodId &&
       periodId !== opened.period &&
+      !this.stale &&
       filterOf(person) === opened.filter
         ? { ...opened, records: opened.log }
         : await readLog(person);
@@ -177,13 +181,14 @@ export class Session {
     if (!period) {
       throw new ProblemError(
         `${person.name}’s log is empty`,
-        'Fetch some work with the work-chronicler command line, then read it again.',
+        'Get some work first.',
         'no-log',
       );
     }
     const choices = loadChoices(person, period.id);
     clearUnfinished(person);
     // Only now that everything could be read does it replace what is shown
+    this.stale = false;
     this.cancel();
     this.people = people;
     this.broken = broken;
@@ -201,6 +206,11 @@ export class Session {
     };
     this.revision += 1;
     return this.snapshot();
+  }
+
+  /** Something new was read into a log: open it from the disk next time */
+  forget(): void {
+    this.stale = true;
   }
 
   edit(edit: Edit): Snapshot {
@@ -579,8 +589,12 @@ export class Session {
   }
 
   private gaps(choices: Choices): string[] {
-    const { log, records, period, unreadable } = this.current();
-    return findGaps(log, records, choices, describeQuarter(period), unreadable);
+    const { person, log, records, period, unreadable } = this.current();
+    const quarter = describeQuarter(period);
+    return [
+      ...findGaps(log, records, choices, quarter, unreadable),
+      ...(choices.off.includes('github') ? [] : readGaps(person, quarter)),
+    ];
   }
 
   private replace(choices: Choices): void {

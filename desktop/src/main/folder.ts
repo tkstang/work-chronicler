@@ -41,7 +41,7 @@ export function creditOf(record: LogRecord, choices: Choices): Credit | null {
   return record.kind === 'change' && record.done ? 'delivered' : null;
 }
 
-const longDay = (date: string) =>
+export const longDay = (date: string) =>
   new Date(date).toLocaleDateString('en-US', {
     month: 'long',
     day: 'numeric',

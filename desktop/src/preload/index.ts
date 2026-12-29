@@ -1,8 +1,21 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { Bridge } from '../shared/types';
+import type { Bridge, ReadProgress } from '../shared/types';
 
 const bridge: Bridge = {
+  start: (person) => ipcRenderer.invoke('start', person),
+  connect: (token, person) => ipcRenderer.invoke('connect', token, person),
+  look: (quarter, person) => ipcRenderer.invoke('look', quarter, person),
+  read: (quarter, add, person) =>
+    ipcRenderer.invoke('read', quarter, add, person),
+  stopReading: () => ipcRenderer.invoke('stop-reading'),
+  onProgress: (listen) => {
+    const heard = (_event: unknown, now: ReadProgress) => listen(now);
+    ipcRenderer.on('progress', heard);
+    return () => ipcRenderer.off('progress', heard);
+  },
+  tokenPage: (kind) => ipcRenderer.invoke('token-page', kind),
+  showLogs: () => ipcRenderer.invoke('show-logs'),
   open: (person, period) => ipcRenderer.invoke('open', person, period),
   edit: (edit) => ipcRenderer.invoke('edit', edit),
   undo: () => ipcRenderer.invoke('undo'),

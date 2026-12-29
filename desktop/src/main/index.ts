@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { getWorkspaceRoot } from '@workspace/resolver';
 import {
   app,
   BrowserWindow,
@@ -17,9 +18,17 @@ import { askAgent, findAgents, killAgents } from './agent';
 import { ProblemError } from './problem';
 import { Session } from './session';
 import { chooseAgent, chosenAgent } from './settings';
+import { Setup } from './setup';
 import { createWindow, hardenSession } from './window';
 
+/** Reading is all it needs, for one account or for every one */
+const TOKEN_PAGES = {
+  one: 'https://github.com/settings/personal-access-tokens/new?name=Work+Chronicler&description=Reads+your+pull+requests+and+reviews&expires_in=90&pull_requests=read',
+  all: 'https://github.com/settings/tokens/new?description=Work+Chronicler&scopes=repo',
+};
+
 const work = new Session(askAgent);
+const setup = new Setup();
 
 const Id = z.string().max(2000);
 const Mode = z.enum(['new', 'all']);
@@ -162,12 +171,49 @@ if (!app.requestSingleInstanceLock()) {
     return null;
   });
 
+  handle('start', (person) => setup.start(Id.optional().parse(person)));
+  handle('connect', (token, person) =>
+    setup.connect(Id.parse(token), Id.optional().parse(person)),
+  );
+  const Quarter = z.string().regex(/^\d{4}-Q[1-4]$/);
+  handle('look', (quarter, person) =>
+    setup.look(Quarter.parse(quarter), Id.optional().parse(person)),
+  );
+  handle('read', (quarter, add, person) =>
+    setup
+      .read(
+        Quarter.parse(quarter),
+        z.array(Id).max(1000).parse(add),
+        (now) => {
+          for (const window of BrowserWindow.getAllWindows())
+            window.webContents.send('progress', now);
+        },
+        Id.optional().parse(person),
+      )
+      // Stopped halfway, it has still written something
+      .finally(() => work.forget()),
+  );
+  handle('stop-reading', () => {
+    setup.stop();
+    return null;
+  });
+  handle('token-page', async (kind) => {
+    await shell.openExternal(TOKEN_PAGES[z.enum(['one', 'all']).parse(kind)]);
+    return null;
+  });
+  handle('show-logs', async () => {
+    await shell.openPath(getWorkspaceRoot());
+    return null;
+  });
+
   app.on('second-instance', () => {
     const [window] = BrowserWindow.getAllWindows();
     if (window?.isMinimized()) window.restore();
     window?.focus();
   });
   app.on('window-all-closed', () => {
+    // A new window couldn't show how far it is. What was read is kept.
+    setup.stop();
     if (process.platform !== 'darwin') app.quit();
   });
   // Nothing keeps running once the app is gone

@@ -1,20 +1,19 @@
 ---
 title: Mac app
-description: "A first Mac app that opens your work log, has your own Codex or Claude Code sort a quarter into projects, and remembers your corrections."
+description: "A Mac app that reads your GitHub work into a log, has your own Codex or Claude Code sort a quarter into projects, and drafts your review."
 ---
 
 # Mac app
 
-An early Mac app for looking at a work log without a terminal. It opens a log
-that the command line has made, sorts a quarter into projects and lets you put
-the result right. Then it puts the work you choose in a folder, and has your agent
-write a self-review or a report's review from it. It does not fetch work yet, and
-there is no download: you build it from source.
+An early Mac app for a work log without a terminal. It reads your GitHub work into
+a log, or opens the one the command line has made. It sorts a quarter into projects
+and lets you put the result right. Then it puts the work you choose in a folder, and
+has your agent write a self-review or a report's review from it. There is no
+download yet: you build it from source.
 
 ## Build and open it
 
-You need Node.js, pnpm and a Mac, and
-[a log to open](../getting-started.md).
+You need Node.js, pnpm and a Mac.
 
 ```bash
 git clone https://github.com/tkstang/work-chronicler.git
@@ -27,6 +26,38 @@ open "dist/mac-arm64/Work Chronicler.app"
 ```
 
 On an Intel Mac the app is in `dist/mac`.
+
+## Get your work from GitHub
+
+Without a log, the app starts here. With one, choose **Get more work**.
+
+1. Pick the quarter.
+2. Choose **Get a token**. GitHub opens with a new token that can only read pull
+   requests. Under **Resource owner**, choose where your work is, then **All
+   repositories**. Paste the token in the app and choose **Connect**.
+3. The app shows where you worked in that quarter. Untick what doesn't belong in your
+   log, then choose **Start reading**.
+
+A read-only token covers one organization, and some organizations have to approve it
+first. If you work in several, use a classic token with `repo` instead. An
+organization with single sign-on also has to allow a classic token, on the token's
+page on GitHub.
+
+- **What it reads:** pull requests you created or merged in the quarter, and the
+  reviews you gave in it, in the places you ticked.
+- **Stop** keeps what was read. Reading again goes on from there, and updates what has
+  changed on GitHub.
+- **What it couldn't read** is listed as a gap, in the app and in the folder.
+- **A place you left out:** choose **Look for work in other places**.
+- **A renamed repository** keeps the name it has in your log, so what you left out of it
+  stays out.
+
+It is the same log and the same settings as the command line's, so `fetch` and the
+other commands work with it. For a report, or for Jira, use
+[`fetch`](../getting-started.md). If your log has a saved
+[filter](link-analyze-filter.md), new records stay hidden until you run `filter` again.
+
+**Settings** has the token, the agent and where your logs are.
 
 ## Sort a quarter
 
@@ -101,8 +132,9 @@ Both include a list of what the log does not have, so that the draft can say so.
 
 ## What leaves your Mac
 
-The app only sends something when you sort or write a draft. It goes to the agent's
-provider: OpenAI for Codex, Anthropic for Claude Code.
+Your work only goes to an AI agent when you sort or write a draft. It goes to the
+agent's provider: OpenAI for Codex, Anthropic for Claude Code. Reading GitHub asks
+GitHub, with your token, and nobody else.
 
 - **Sorting** sends one line per record, with its kind, repository or channel, date and
   title. For a message, the line has the first 120 characters. When projects exist
@@ -119,7 +151,11 @@ those instructions aside.
 
 ## What it stores
 
-The app never changes the log. Your projects, corrections and what you left out are in
+Reading GitHub adds to the log and updates it, the way `fetch` does. Nothing else in
+the app changes the log. Your token is in the profile's `.env`, which only your
+account can read. The app never shows it again and never gives it to an agent.
+
+Your projects, corrections and what you left out are in
 a `desktop/` folder in the profile, or in the report's folder in a manager profile, with
 one file per quarter. Drafts are beside it in `outputs/`, such as
 `self-review-2026-Q3-draft-1`. Each has `draft.md` and the exact folder it was made from.

@@ -162,7 +162,8 @@ export interface Agents {
 }
 
 export interface Problem {
-  kind: 'no-log' | 'cancelled' | 'failed';
+  /** `token`: GitHub has to be connected again */
+  kind: 'no-log' | 'cancelled' | 'failed' | 'token';
   title: string;
   detail: string;
 }
@@ -175,7 +176,70 @@ export interface SortResult {
   unclear: number;
 }
 
+/** What there is to read work with, before anything is read */
+export interface Start {
+  /** Whose work is read: the profile's GitHub name, or the token's */
+  login: string | null;
+  connected: boolean;
+  /** The GitHub accounts in the settings, and how much of each */
+  places: string[];
+  quarters: { id: string; label: string; months: string }[];
+  suggested: string;
+  /** Where the logs are kept */
+  folder: string;
+}
+
+/** An account or repository somebody worked in */
+export interface Place {
+  /** `acorn`, or `acorn/shop` when only some of an account is read */
+  id: string;
+  changes: number;
+  reviews: number;
+  repos: number;
+  /** In the settings already */
+  known: boolean;
+}
+
+export interface ReadProgress {
+  done: number;
+  total: number;
+  changes: number;
+  reviews: number;
+  /** Most first */
+  repos: [name: string, count: number][];
+}
+
+export interface ReadResult {
+  personId: string;
+  changes: number;
+  reviews: number;
+  missed: number;
+  problems: string[];
+  /** The command line's saved filter leaves out what it hasn't seen */
+  filtered: boolean;
+}
+
 export interface Bridge {
+  /** Leave out the person for the one the command line works on */
+  start(personId?: string): Promise<Reply<Start>>;
+  /** Check a token with GitHub and keep it. It is never given back. */
+  connect(token: string, personId?: string): Promise<Reply<Start>>;
+  /** Where the person worked in a quarter */
+  look(
+    quarter: string,
+    personId?: string,
+  ): Promise<Reply<{ places: Place[]; problems: string[] }>>;
+  /** Read a quarter into the log, from the places in the settings and `add` */
+  read(
+    quarter: string,
+    add: string[],
+    personId?: string,
+  ): Promise<Reply<ReadResult>>;
+  stopReading(): Promise<Reply<null>>;
+  onProgress(listen: (now: ReadProgress) => void): () => void;
+  /** Open GitHub's page for making a token */
+  tokenPage(kind: 'one' | 'all'): Promise<Reply<null>>;
+  showLogs(): Promise<Reply<null>>;
   open(personId?: string, periodId?: string): Promise<Reply<Snapshot>>;
   edit(edit: Edit): Promise<Reply<Snapshot>>;
   undo(): Promise<Reply<Snapshot>>;

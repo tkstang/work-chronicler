@@ -1,12 +1,18 @@
+import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { type Config, ConfigSchema } from '@core/config/schema';
+import { nodeImportFs, removeQuietly } from '@core/import/import-fs';
+import { parse as parseEnv } from 'dotenv';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import {
@@ -180,6 +186,62 @@ export function saveProfileEnv(
     encoding: 'utf-8',
     mode: 0o600,
   });
+}
+
+/**
+ * The variables in a profile's .env file (none when there is no file).
+ *
+ * @throws Error if profile name is invalid
+ */
+export function readProfileEnv(profileName: string): Record<string, string> {
+  validateProfileName(profileName);
+  const envPath = getProfileEnvPath(profileName);
+  return existsSync(envPath) ? parseEnv(readFileSync(envPath)) : {};
+}
+
+/**
+ * Set one token in a profile's .env file and keep everything else in it. The
+ * file is replaced in one step, readable by its owner only, so a crash
+ * leaves the old one.
+ *
+ * @throws Error if the profile name is invalid, or the change would alter
+ *   another variable (nothing is written)
+ */
+export function setProfileToken(
+  profileName: string,
+  name: 'GITHUB_TOKEN' | 'JIRA_TOKEN',
+  token: string,
+): void {
+  ensureProfileEnvFile(profileName);
+  const before = readProfileEnv(profileName);
+  // A linked .env stays a link
+  const envPath = realpathSync(getProfileEnvPath(profileName));
+  const text = readFileSync(envPath, 'utf-8');
+  const line = `${name}=${escapeEnvValue(token)}`;
+  let placed = false;
+  let next = text.replace(
+    new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*[=:].*$`, 'gm'),
+    () => {
+      if (placed) return '';
+      placed = true;
+      return line;
+    },
+  );
+  if (!placed) next = `${text.replace(/\n*$/, '\n')}${line}\n`;
+  if (!isDeepStrictEqual(parseEnv(next), { ...before, [name]: token })) {
+    throw new Error(
+      `${envPath} could not be updated without changing something else in it. It was not changed; edit it by hand.`,
+    );
+  }
+  const temp = `${envPath}.tmp-${randomBytes(8).toString('hex')}`;
+  try {
+    nodeImportFs.writeFile(temp, Buffer.from(next, 'utf-8'), 0o600);
+    nodeImportFs.rename(temp, envPath);
+  } catch (error) {
+    removeQuietly(() => nodeImportFs.unlink(temp));
+    throw error;
+  }
+  nodeImportFs.syncDirectory(dirname(envPath));
 }
 
 function ensureProfileEnvFile(profileName: string): void {

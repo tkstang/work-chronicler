@@ -8,6 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +22,7 @@ import {
   test,
 } from '@playwright/test';
 
+import { FakeGitHub, TOKEN } from '../test-support/github';
 import {
   addChange,
   addMessage,
@@ -412,13 +415,137 @@ test('writes a draft, and looks before it sends anything new', async () => {
   expect(errors).toEqual([]);
 });
 
-test('says so when there is no log, and makes nothing', async () => {
-  const empty = join(home, 'no-such-workspace');
-  ws.remove();
-  ws = { ...ws, root: empty };
-  const page = await launch('light');
-  await expect(
-    page.getByRole('heading', { name: 'There’s no work log on this Mac yet' }),
-  ).toBeVisible();
-  expect(existsSync(empty)).toBe(false);
-});
+for (const scheme of ['light', 'dark'] as const) {
+  test(`starts from nothing, with GitHub (${scheme})`, async () => {
+    ws.remove();
+    ws = { ...ws, root: join(home, 'new-workspace') };
+    const github = new FakeGitHub();
+    const today = new Date().toISOString();
+    for (let n = 1; n <= 24; n++)
+      github.pulls.push({
+        number: n,
+        title: `Test the checkout, step ${n}`,
+        repo: n % 3 ? 'shop' : 'printer',
+        created: today,
+      });
+    github.pulls.push(
+      {
+        number: 1,
+        title: 'Plant beans',
+        owner: 'mara',
+        repo: 'garden',
+        created: today,
+      },
+      {
+        number: 90,
+        title: 'Speed up search',
+        author: 'joss',
+        created: today,
+        reviews: [{ by: 'mara', at: today, body: 'Much faster' }],
+      },
+    );
+    const server = createServer((request, response) => {
+      const { status, body, headers } = github.answer(
+        new URL(request.url ?? '', 'https://api.github.com'),
+        request.headers.authorization ?? null,
+      );
+      // Slow enough to see it arrive
+      setTimeout(() => {
+        response.writeHead(status, {
+          'content-type': 'application/json',
+          ...headers,
+        });
+        response.end(JSON.stringify(body));
+      }, 60);
+    });
+    await new Promise<void>((listening) => server.listen(0, listening));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const page = await launch(scheme);
+      const shot = (name: string) =>
+        page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+      await app.evaluate((_electron, base) => {
+        const real = globalThis.fetch;
+        globalThis.fetch = (url, init) =>
+          real(String(url).replace('https://api.github.com', base), init);
+      }, `http://127.0.0.1:${port}`);
+      const button = (name: string) =>
+        page.getByRole('button', { name, exact: true });
+
+      await expect(
+        page.getByRole('heading', { name: 'Where is your work?' }),
+      ).toBeVisible();
+      await expect(button('Start reading')).toBeDisabled();
+      await shot('1-first');
+      await page.getByLabel('GitHub token').fill('ghp_wrong');
+      await button('Connect').click();
+      await expect(
+        page.getByText('GitHub didn’t accept the token'),
+      ).toBeVisible();
+      await page.getByLabel('GitHub token').fill(TOKEN);
+      await button('Connect').click();
+      // The running quarter has the work, whatever day this test runs on
+      await page.getByLabel('From').selectOption({ index: 0 });
+      await expect(
+        page.getByRole('checkbox', { name: /^acorn/ }),
+      ).toBeChecked();
+      await page.getByRole('checkbox', { name: /^mara/ }).click();
+      await shot('2-places');
+      // A token that doesn't cover the right place isn't the end
+      await button('Use another token').click();
+      await expect(button('Start reading')).toBeDisabled();
+      await page.getByLabel('GitHub token').fill(TOKEN);
+      await button('Connect').click();
+      await page.getByRole('checkbox', { name: /^mara/ }).click();
+      expect(existsSync(ws.root)).toBe(false);
+
+      await button('Start reading').click();
+      await expect(page.getByText(/Reading \d+ of 25/)).toBeVisible();
+      await shot('3-reading');
+      await button('Stop').click();
+      await expect(
+        page.getByText('What was read so far is kept'),
+      ).toBeVisible();
+      await button('Start reading').click();
+      await expect(page.getByText('24 changes and 1 review')).toBeVisible();
+      await expect(page.getByText('25 lines')).toBeVisible();
+      await expect(page.getByLabel('Lines')).not.toContainText('beans');
+      await shot('4-arrived');
+      expect(readFileSync(join(home, 'sent'), { flag: 'a+' }).length).toBe(0);
+
+      // Later: something new, and the place that was left out
+      github.pulls.push({ number: 91, title: 'Test a refund', created: today });
+      await button('Get more work').click();
+      await expect(page.getByText('Reads from acorn.')).toBeVisible();
+      await button('Look for work in other places').click();
+      await page.getByRole('checkbox', { name: /^mara/ }).click();
+      await shot('5-more');
+      await button('Read what’s new').click();
+      await expect(page.getByLabel('Lines')).toContainText('Test a refund');
+      await expect(page.getByLabel('Lines')).toContainText('Plant beans');
+
+      // Everything in the bar fits the smallest window
+      await button('Sort into projects').click();
+      await expect(button('What gets sorted')).toBeVisible();
+      await page.getByRole('checkbox', { name: 'New checkout' }).click();
+      await expect(button('Undo')).toBeVisible();
+      await page.setViewportSize({ width: 860, height: 520 });
+      await shot('6-narrow');
+      await button('Settings').click();
+      await expect(
+        page.getByText('There’s a token for mara’s work'),
+      ).toBeVisible();
+      await shot('7-settings');
+      await button('Replace').click();
+      await expect(page.getByLabel('GitHub token')).toHaveValue('');
+      await shot('8-replace');
+      await button('Done').click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      expect(await page.content()).not.toContain(TOKEN);
+      expect(errors).toEqual([]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+}

@@ -12,14 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A first Mac app, in `desktop/`, built from source and not part of the npm
   package. It opens an existing work log, has the Codex or Claude Code
   already signed in on the Mac sort a quarter into projects, and lets you
-  rename, merge and move. It shows every line before it is sent and never
-  changes the log.
+  rename, merge and move. It shows every line before it is sent.
 - The Mac app puts a quarter in a folder for any agent: pick the projects and
   records that go in, say what you did, find and leave out words, and see the
   gaps. Save it, or copy it as one text.
 - The Mac app has Codex or Claude Code write a draft from that folder, with the
   record behind each claim one click away. Drafts are kept in the profile's
   `outputs/`, each with the exact folder it was made from.
+- The Mac app starts a log by itself: paste a GitHub token, tick the places you
+  worked in, and it reads a quarter of your changes and reviews. Later it
+  reads what is new. It uses the command line's profile and settings.
 
 ### Changed
 
@@ -53,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fetching replaces a stored PR, review or ticket in one step, so a write that
+  fails halfway (a full disk) no longer empties a file that was fine.
 - `search_messages` and `search_documents` refuse a malformed cursor with
   `cursor-invalid` even when the filtered subset predates the import and
   the result would be empty; they returned an empty page instead.
