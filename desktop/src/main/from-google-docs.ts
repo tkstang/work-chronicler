@@ -238,7 +238,11 @@ export class GoogleDocsReader implements SourceReader {
             since,
             until,
             stored.get(id),
-          ).catch(() => null);
+          ).catch((error: unknown) => {
+            // A lost connection ends the read. An inaccessible Doc doesn't.
+            if (error instanceof ProblemError) throw error;
+            return null;
+          });
           signal.throwIfAborted();
           if (!result) missed++;
           else if (result === 'unchanged') kept++;

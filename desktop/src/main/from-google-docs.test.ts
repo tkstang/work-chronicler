@@ -1,6 +1,10 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { scanImportedRecords } from '@storage/reader';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { driveProgram } from '../../test-support/drive';
 import { makeWorkspace, type Workspace } from '../../test-support/workspace';
 import type { DriveLink } from './codex-apps';
 import { readGaps } from './reads';
@@ -192,6 +196,29 @@ it('keeps completed pages and reports the gap when stopped', async () => {
   });
   expect(records().map((r) => r.frontmatter.sourceId)).toEqual([id]);
   expect(link.close).toHaveBeenCalled();
+  expect(
+    readGaps(
+      findTarget('own:mine')!.person,
+      { id: '2026-Q3', end: '2026-09-30' },
+      [],
+    ).join(' '),
+  ).toContain('reading stopped');
+});
+
+it('reports an interrupted read if Codex exits during a Doc instead of counting it as unreadable', async () => {
+  vi.stubEnv('HOME', ws.root);
+  const bin = join(ws.root, '.local/bin');
+  mkdirSync(bin, { recursive: true });
+  // The fake exits for any request it doesn't recognize.
+  const program = driveProgram.replace(
+    'google_drive.get_file_metadata',
+    'disabled',
+  );
+  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\n${program}`, {
+    mode: 0o755,
+  });
+  setup = new Setup(() => Promise.reject(new Error('Unexpected Slack call')));
+  await expect(read()).rejects.toThrow('Codex ended');
   expect(
     readGaps(
       findTarget('own:mine')!.person,

@@ -78,6 +78,7 @@ class Server {
     number,
     { resolve: (result: unknown) => void; reject: (error: Error) => void }
   >();
+  private failure?: Error;
   private last = 0;
   private buffer = '';
 
@@ -91,7 +92,13 @@ class Server {
     // Its log. It may name what was asked, so it isn't kept.
     child.stderr.resume();
     child.stdin.on('error', () => {});
-    const ended = () => this.fail(new Error('Codex ended'));
+    const ended = () =>
+      this.fail(
+        new ProblemError(
+          'Codex ended',
+          'What was saved so far is kept. Try reading again.',
+        ),
+      );
     child.on('error', ended).on('close', ended);
   }
 
@@ -110,6 +117,7 @@ class Server {
   }
 
   fail(error: Error): void {
+    this.failure = error;
     for (const { reject } of this.waiting.values()) reject(error);
     this.waiting.clear();
   }
@@ -119,13 +127,20 @@ class Server {
   }
 
   async ask<T>(method: string, params: object): Promise<T> {
+    if (this.failure) throw this.failure;
     const id = ++this.last;
     const answer = new Promise<unknown>((resolve, reject) =>
       this.waiting.set(id, { resolve, reject }),
     );
     this.send({ id, method, params });
     const limit = setTimeout(
-      () => this.fail(new Error('Codex didn’t answer')),
+      () =>
+        this.fail(
+          new ProblemError(
+            'Codex didn’t answer',
+            'What was saved so far is kept. Try reading again.',
+          ),
+        ),
       TIME_LIMIT_MS,
     );
     try {
