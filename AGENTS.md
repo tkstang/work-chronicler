@@ -183,8 +183,8 @@ pnpm test
 
 When you change `documentation/`, also run the docs-app checks listed in
 `documentation/AGENTS.md`. When you change `desktop/`, or anything in `src/core/`
-that it reads a log with, also run the checks in `desktop/AGENTS.md`: CI only
-lints and formats that folder.
+that it reads a log with, also run the checks in `desktop/AGENTS.md`. CI runs
+them (`desktop.yml`) only when `desktop/` changes, not for `src/core/` alone.
 
 Git hooks run lint-staged (oxlint + oxfmt on staged files) on commit and
 commitlint on the message. Pre-push runs only `pnpm typecheck`; post-checkout

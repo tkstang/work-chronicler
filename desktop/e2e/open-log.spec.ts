@@ -138,7 +138,10 @@ for (const scheme of ['light', 'dark'] as const) {
     // Everything, by where it came from, beside exactly what would be sent
     await expect(page.getByText('148 lines')).toBeVisible();
     await shot('1-unsorted');
-    await page.getByRole('checkbox', { name: '#counter-help' }).uncheck();
+    // Not `uncheck`, which wants the tick gone at once: it goes when it's saved
+    const channel = page.getByRole('checkbox', { name: '#counter-help' });
+    await channel.click();
+    await expect(channel).not.toBeChecked();
     await expect(page.getByText('128 lines')).toBeVisible();
     await expect(page.getByLabel('Lines')).not.toContainText('counter-help');
 
