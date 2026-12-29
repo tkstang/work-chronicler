@@ -8,6 +8,7 @@ files:
 # For this Mac only: signed ad hoc, no installer, no updates. A version for
 # other people needs an Apple developer certificate.
 mac:
+  icon: resources/icon.png
   target: dir
   identity: '-'
   category: public.app-category.productivity
