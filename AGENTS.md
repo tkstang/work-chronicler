@@ -24,7 +24,7 @@ User-facing docs: `README.md` (overview and quick start) and the Fumadocs app in
 - **AGENTS.md only.** Do not add a `CLAUDE.md` at any level.
 - **Conventional Commits** on every commit (enforced by the `commit-msg` hook).
 - **The published package ships only `dist`, `bin` and `.agents/skills/work-chronicler-*`.** Repo-local skills and other agent files must stay out of the npm tarball.
-- **The CLI and MCP server never call an LLM.** AI work happens in skills, inside the user's assistant.
+- **The CLI and MCP server never call an LLM.** AI work happens in skills, inside the user's assistant. The Mac app (`desktop/`) is the one place that starts the user's own Codex or Claude Code; see `desktop/AGENTS.md`.
 - **Ask before** changing dependencies, CI workflows, the release process or the config schema in a breaking way.
 - **Get buy-in before speculative complexity.** Before adding material complexity for a failure mode that is speculative or very unlikely (concurrent commands racing, clock jumps, crafted input the CLI or a skill never produces) or for an unconfirmed future need, explain to the user the concrete problem, the evidence that it matters, simpler alternatives, and the implementation and maintenance cost, and get their buy-in. This applies to production code, tests and fixtures, and safeguards alike, and to review findings: fix real defects, and bring speculative ones to the user instead of fixing them by default. Do not expand scope silently for theoretical robustness, flexibility or scale. Ordinary regression tests, the required checks, and the established guarantees (privacy of imported content, no data loss in the user's work log or installed skills, atomic imports) still apply.
 
@@ -47,6 +47,7 @@ work-chronicler/
 │       └── release-notes/        # Repo-local dev workflow skill (not published)
 ├── .github/                    # CI and release workflows, PR template
 ├── .oat/                       # OAT project tracking (shared projects tracked; local state ignored)
+├── desktop/                    # Mac app (Electron, React, StyleX); own dependencies and lockfile, not published to npm
 ├── documentation/              # Fumadocs docs app; authored pages in docs/ (docs/index.md is the entry point)
 ├── src/
 │   ├── cli/                    # CLI application (Commander)
@@ -181,7 +182,9 @@ pnpm test
 ```
 
 When you change `documentation/`, also run the docs-app checks listed in
-`documentation/AGENTS.md`.
+`documentation/AGENTS.md`. When you change `desktop/`, or anything in `src/core/`
+that it reads a log with, also run the checks in `desktop/AGENTS.md`: CI only
+lints and formats that folder.
 
 Git hooks run lint-staged (oxlint + oxfmt on staged files) on commit and
 commitlint on the message. Pre-push runs only `pnpm typecheck`; post-checkout

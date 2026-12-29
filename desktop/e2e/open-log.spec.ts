@@ -1,0 +1,216 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  _electron,
+  type ElectronApplication,
+  expect,
+  type Page,
+  test,
+} from '@playwright/test';
+
+import {
+  addChange,
+  addMessage,
+  addReview,
+  makeWorkspace,
+  type Workspace,
+} from '../test-support/workspace';
+
+const APP = fileURLToPath(
+  new URL(
+    `../dist/mac${process.arch === 'arm64' ? '-arm64' : ''}/Work Chronicler.app/Contents/MacOS/Work Chronicler`,
+    import.meta.url,
+  ),
+);
+
+/** Sorts by the first word that matches, after a moment */
+const AGENT = `#!/usr/bin/env node
+const claude = process.argv[1].endsWith('claude');
+// Slow, so that picking an agent and sorting straight away is a race
+if (process.argv.includes('--version')) { setTimeout(() => { console.log(claude ? '2.1.355' : 'codex-cli 0.180.0'); process.exit(0); }, 500); return; }
+const fs = require('node:fs');
+const text = fs.readFileSync(0, 'utf-8');
+fs.appendFileSync(process.env.HOME + (claude ? '/sent-claude' : '/sent'), text + '\\n=====\\n');
+const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
+const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
+const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
+const topics = [['New checkout', 'Split payments, tips and the cart', /checkout/], ['Receipt retries', 'Receipts that print once', /receipt/], ['Search speed', 'Faster results', /search/]];
+const answer = { projects: [], existing: [], routine: by(/Bump/), unsure: by(/typo/) };
+for (const [name, about, re] of topics) {
+  const id = old.find((o) => re.test(o[2]))?.[1];
+  const records = by(re);
+  if (records.length) (id ? answer.existing : answer.projects).push(id ? { id, records } : { name, about, records });
+}
+setTimeout(() => {
+  if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: JSON.stringify(answer) }));
+  for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(answer) } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
+}, 700);
+`;
+
+let ws: Workspace;
+let home: string;
+let app: ElectronApplication;
+
+const at = (day: number) =>
+  new Date(Date.UTC(2026, 6, 1 + (day % 90), 12)).toISOString();
+
+test.beforeEach(() => {
+  ws = makeWorkspace();
+  home = mkdtempSync(join(tmpdir(), 'wc-desktop-home-'));
+  mkdirSync(join(home, '.local/bin'), { recursive: true });
+  // Both, so that the app never starts a real one
+  for (const name of ['codex', 'claude']) {
+    writeFileSync(join(home, '.local/bin', name), AGENT);
+    chmodSync(join(home, '.local/bin', name), 0o755);
+  }
+  const verbs = ['Fix', 'Test', 'Speed up', 'Document', 'Rework'];
+  for (let n = 1; n <= 60; n++) {
+    const verb = verbs[n % 5];
+    addChange(ws.mine, n, `${verb} the checkout, step ${n}`, { date: at(n) });
+    if (n <= 35) {
+      addChange(ws.mine, 100 + n, `${verb} a late receipt, step ${n}`, {
+        repo: 'printer',
+        date: at(n * 2),
+      });
+    }
+    if (n <= 20) {
+      addReview(ws.mine, 200 + n, `${verb} search, step ${n}`, [at(n * 3)], {
+        repo: 'search',
+      });
+      addMessage(ws.mine, n, `Looked at the receipt queue again, ${n}`, {
+        channel: 'counter-help',
+        date: at(n * 4),
+      });
+    }
+    if (n <= 12) {
+      addChange(ws.mine, 300 + n, `Bump a small package, ${n}`, {
+        repo: 'tools',
+        date: at(n * 7),
+      });
+    }
+  }
+  addChange(ws.mine, 400, 'Fix a typo', { repo: 'tools', date: at(30) });
+  addChange(ws.joss, 1, 'Test the checkout on old phones', { date: at(12) });
+});
+
+test.afterEach(async () => {
+  await app?.close();
+  ws.remove();
+  rmSync(home, { recursive: true, force: true });
+});
+
+async function launch(colorScheme: 'light' | 'dark'): Promise<Page> {
+  app = await _electron.launch({
+    executablePath: APP,
+    args: [`--user-data-dir=${join(home, 'app')}`],
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      WORK_CHRONICLER_HOME: ws.root,
+    },
+    colorScheme,
+  });
+  const page = await app.firstWindow();
+  await page.setViewportSize({ width: 1180, height: 780 });
+  return page;
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`opens a log, sorts it and keeps a correction (${scheme})`, async () => {
+    const shot = (name: string) =>
+      page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+    const errors: string[] = [];
+    let page = await launch(scheme);
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+    // Everything, by where it came from, beside exactly what would be sent
+    await expect(page.getByText('148 lines')).toBeVisible();
+    await shot('1-unsorted');
+    await page.getByRole('checkbox', { name: '#counter-help' }).uncheck();
+    await expect(page.getByText('128 lines')).toBeVisible();
+    await expect(page.getByLabel('Lines')).not.toContainText('counter-help');
+
+    await page.getByRole('button', { name: 'Sort into projects' }).click();
+    await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+    await shot('2-sorting');
+    const project = (name: string) =>
+      page
+        .getByRole('button', { name, exact: false })
+        .and(page.locator('[aria-pressed]'));
+    await expect(project('New checkout')).toContainText('60 changes');
+    await expect(project('Routine upkeep')).toContainText('12 changes');
+    expect(readFileSync(join(home, 'sent'), 'utf-8')).not.toContain('queue');
+    await shot('3-sorted');
+
+    // Put one record right, and name a project
+    await project('No project yet').click();
+    await page
+      .getByLabel('Move “Fix a typo”')
+      .selectOption({ label: 'New checkout' });
+    await expect(project('New checkout')).toContainText('61 changes');
+    await project('Receipt retries').click();
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByLabel('Project name').fill('Paper trail');
+    await page.keyboard.press('Enter');
+    await expect(project('Paper trail')).toBeVisible();
+    await shot('4-corrected');
+
+    // Joss has nothing to do with any of it, not even with a half-typed name
+    const who = page.getByLabel('Whose work');
+    await who.selectOption({ index: 1 });
+    await expect(page.getByText('1 line,')).toBeVisible();
+    await page.getByLabel('Who sorts').selectOption('claude');
+    await page.getByRole('button', { name: 'Sort into projects' }).click();
+    await expect(page.getByText('Claude Code is sorting')).toBeVisible();
+    await expect(project('New checkout')).toContainText('1 change');
+    expect(readFileSync(join(home, 'sent-claude'), 'utf-8')).toContain(
+      'old phones',
+    );
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByLabel('Project name').fill('Not for Mara');
+    await who.selectOption({ index: 0 });
+    await expect(project('New checkout')).toContainText('61 changes');
+    await expect(page.getByLabel('Project name')).toBeHidden();
+
+    // It's all still there the next time
+    await app.close();
+    page = await launch(scheme);
+    await expect(project('Paper trail')).toBeVisible();
+    await expect(project('New checkout')).toContainText('61 changes');
+    await expect(page.getByText('20 records aren’t sorted')).toBeHidden();
+
+    // Sorting everything again shows its result before it replaces anything
+    await page.getByRole('button', { name: 'What gets sorted' }).click();
+    await page.getByRole('button', { name: 'Sort everything again' }).click();
+    await page.getByRole('button', { name: 'Sort into projects' }).click();
+    await expect(page.getByText('Nothing has changed yet')).toBeVisible();
+    await expect(project('Paper trail')).toBeVisible();
+    await shot('5-suggestion');
+    await page.getByRole('button', { name: 'Keep what I had' }).click();
+    await expect(page.getByText('Nothing has changed yet')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('says so when there is no log, and makes nothing', async () => {
+  const empty = join(home, 'no-such-workspace');
+  ws.remove();
+  ws = { ...ws, root: empty };
+  const page = await launch('light');
+  await expect(
+    page.getByRole('heading', { name: 'There’s no work log on this Mac yet' }),
+  ).toBeVisible();
+  expect(existsSync(empty)).toBe(false);
+});

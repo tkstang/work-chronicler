@@ -31,7 +31,13 @@
     "node": true
   },
   // The docs app (Next.js) has its own toolchain.
-  "ignorePatterns": ["dist", "coverage", "node_modules", "documentation/**"],
+  "ignorePatterns": [
+    "dist",
+    "out",
+    "coverage",
+    "node_modules",
+    "documentation/**"
+  ],
   "overrides": [
     {
       "files": ["**/*.test.ts"],

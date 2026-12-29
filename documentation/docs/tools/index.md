@@ -41,6 +41,11 @@ source checkout, use `pnpm cli <command>`.
 - [MCP server](mcp-server.md)
   Client setup, config discovery and the ten read-only tools.
 
+### Mac app
+
+- [Mac app](desktop.md)
+  Build and open the first Mac app, sort a quarter into projects, and what leaves your Mac.
+
 ### AI skills
 
 - [AI skills](skills.md)

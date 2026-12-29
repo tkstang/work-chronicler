@@ -1,0 +1,378 @@
+import {
+  AGENT_LABEL,
+  type AgentName,
+  type Edit,
+  type Preview,
+  ROUTINE,
+  type Snapshot,
+  type SortMode,
+  type SortResult,
+} from '../shared/types';
+import { type Choices, loadChoices, NO_CHOICES, saveChoices } from './choices';
+import {
+  filterOf,
+  listPeople,
+  type LogRecord,
+  type Person,
+  readLog,
+} from './log';
+import { describeQuarter, quarterOf } from './period';
+import { ProblemError } from './problem';
+import {
+  applyAnswer,
+  buildRequest,
+  dropEmpty,
+  isOff,
+  nextProjectId,
+  type SortRequest,
+} from './sort';
+
+/** Sends one request to an agent and returns its answer */
+export type Ask = (
+  agent: AgentName,
+  text: string,
+  signal: AbortSignal,
+) => Promise<string>;
+
+interface Opened {
+  person: Person;
+  period: string;
+  periods: Snapshot['periods'];
+  /** The whole log, as it was last read */
+  log: LogRecord[];
+  /** This period's records only */
+  records: LogRecord[];
+  unreadable: number;
+  /** The saved filter the log was read with */
+  filter: string;
+  choices: Choices;
+}
+
+/**
+ * What the window shows: one person's quarter. One at a time, so there is
+ * never a question whose log an answer or a change belongs to.
+ */
+export class Session {
+  private opened: Opened | null = null;
+  private people: Person[] = [];
+  private broken: string[] = [];
+  private before: Choices | null = null;
+  private proposal: Choices | null = null;
+  private prepared: (SortRequest & { id: string; revision: number }) | null =
+    null;
+  private revision = 0;
+  /** Counts the reads, to tell the latest from one that ends late */
+  private reads = 0;
+  private running: AbortController | null = null;
+
+  constructor(private readonly ask: Ask) {}
+
+  /**
+   * Read a log. Without a person, the one the command line works on. Going to
+   * another quarter of the same log doesn't read it again: a full one takes
+   * seconds.
+   */
+  async open(personId?: string, periodId?: string): Promise<Snapshot> {
+    this.cancel();
+    const read = ++this.reads;
+    const { people, currentId, broken } = listPeople();
+    let person = people.find((p) => p.id === (personId ?? currentId));
+    if (!person) {
+      throw broken.length > 0
+        ? new ProblemError(
+            'Your profiles couldn’t be opened',
+            `Their settings can’t be read: ${broken.join(', ')}. Run “work-chronicler status” in Terminal to see why.`,
+          )
+        : new ProblemError(
+            'There’s no work log on this Mac yet',
+            'This first version opens a log that the work-chronicler command line has made. Setting one up here comes later.',
+            'no-log',
+          );
+    }
+    const { opened } = this;
+    let log =
+      opened?.person.id === person.id &&
+      periodId &&
+      periodId !== opened.period &&
+      filterOf(person) === opened.filter
+        ? { ...opened, records: opened.log }
+        : await readLog(person);
+    if (!personId && log.records.length === 0) {
+      // Nobody was asked for: start with somebody who has something to show
+      for (const other of people) {
+        const theirs = other === person ? log : await readLog(other);
+        if (theirs.records.length === 0) continue;
+        person = other;
+        log = theirs;
+        break;
+      }
+    }
+    // A window closed during a read leaves it running, and a new one starts
+    // its own
+    if (read !== this.reads) {
+      throw new ProblemError(
+        'Another log was opened',
+        'This one was still being read.',
+        'cancelled',
+      );
+    }
+    const { records, unreadable, filter } = log;
+    const counts = new Map<string, number>();
+    for (const { date } of records) {
+      const quarter = quarterOf(date);
+      counts.set(quarter, (counts.get(quarter) ?? 0) + 1);
+    }
+    const periods = [...counts]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([id, count]) => ({ id, label: describeQuarter(id).label, count }));
+    const period = periods.find((p) => p.id === periodId) ?? periods[0];
+    if (!period) {
+      throw new ProblemError(
+        `${person.name}’s log is empty`,
+        'Fetch some work with the work-chronicler command line, then read it again.',
+        'no-log',
+      );
+    }
+    const choices = loadChoices(person, period.id);
+    // Only now that everything could be read does it replace what is shown
+    this.cancel();
+    this.people = people;
+    this.broken = broken;
+    this.before = null;
+    this.proposal = null;
+    this.opened = {
+      person,
+      period: period.id,
+      periods,
+      log: records,
+      records: records.filter((r) => quarterOf(r.date) === period.id),
+      unreadable,
+      filter,
+      choices,
+    };
+    this.revision += 1;
+    return this.snapshot();
+  }
+
+  edit(edit: Edit): Snapshot {
+    const { choices, records } = this.current();
+    if (this.proposal) {
+      throw new ProblemError(
+        'Pick one first',
+        'Use the new suggestion or keep what you had, then make changes.',
+      );
+    }
+    const project = (id: string) => {
+      const found = choices.projects.find((p) => p.id === id);
+      if (!found) throw new ProblemError('That project isn’t there any more');
+      return found;
+    };
+    const move = (
+      key: string,
+      to: string | null,
+      projects = choices.projects,
+    ) => {
+      if (!records.some((r) => r.key === key))
+        throw new ProblemError('That record isn’t in this quarter');
+      const placed = { ...choices.placed, [key]: to };
+      return {
+        ...choices,
+        placed,
+        moved: [...new Set([...choices.moved, key])],
+        projects: dropEmpty(projects, placed),
+      };
+    };
+    const change = (): Choices => {
+      switch (edit.type) {
+        case 'move':
+          if (edit.to !== null && edit.to !== ROUTINE) project(edit.to);
+          return move(edit.key, edit.to);
+        case 'move-to-new': {
+          const id = nextProjectId(choices);
+          return move(edit.key, id, [
+            ...choices.projects,
+            { id, name: 'New project', about: '', kept: true },
+          ]);
+        }
+        case 'rename': {
+          project(edit.id);
+          const name = edit.name.replace(/\s+/g, ' ').trim().slice(0, 80);
+          if (!name) throw new ProblemError('A project needs a name');
+          return {
+            ...choices,
+            projects: choices.projects.map((p) =>
+              p.id === edit.id ? { ...p, name, kept: true } : p,
+            ),
+          };
+        }
+        case 'merge': {
+          project(edit.from);
+          project(edit.into);
+          if (edit.from === edit.into) return choices;
+          return {
+            ...choices,
+            placed: Object.fromEntries(
+              Object.entries(choices.placed).map(([key, id]) => [
+                key,
+                id === edit.from ? edit.into : id,
+              ]),
+            ),
+            projects: choices.projects
+              .filter((p) => p.id !== edit.from)
+              .map((p) => (p.id === edit.into ? { ...p, kept: true } : p)),
+          };
+        }
+        case 'tick':
+          return {
+            ...choices,
+            off: edit.on
+              ? choices.off.filter((place) => place !== edit.place)
+              : [...new Set([...choices.off, edit.place])],
+          };
+      }
+    };
+    const changed = change();
+    if (changed !== choices) this.replace(changed);
+    return this.snapshot();
+  }
+
+  /** Take back the last change, once */
+  undo(): Snapshot {
+    if (this.before && !this.proposal) {
+      this.replace(this.before);
+      this.before = null;
+    }
+    return this.snapshot();
+  }
+
+  /** What a sort would send. {@link sort} sends exactly this. */
+  preview(mode: SortMode): Preview {
+    const { choices, records, period } = this.current();
+    const { months, label } = describeQuarter(period);
+    const request = buildRequest(
+      records,
+      choices,
+      mode,
+      `${months} ${label.slice(-4)}`,
+    );
+    const id = `${this.revision}-${mode}`;
+    this.prepared = { ...request, id, revision: this.revision };
+    return { id, intro: request.intro, lines: request.lines };
+  }
+
+  async sort(previewId: string, agent: AgentName): Promise<SortResult> {
+    const { prepared } = this;
+    if (
+      !prepared ||
+      prepared.id !== previewId ||
+      prepared.revision !== this.revision ||
+      this.proposal
+    ) {
+      throw new ProblemError(
+        'The list has changed',
+        'Have another look at what would be sent, then sort again.',
+      );
+    }
+    if (filterOf(this.current().person) !== this.current().filter) {
+      throw new ProblemError(
+        'Your saved filter has changed',
+        'Nothing was sent. Read the log again to see what would go now.',
+      );
+    }
+    if (this.running) throw new ProblemError('It’s already sorting');
+    if (prepared.lines.length === 0)
+      throw new ProblemError('There’s nothing to sort');
+    const running = new AbortController();
+    this.running = running;
+    let reply: string;
+    try {
+      reply = await this.ask(
+        agent,
+        `${prepared.intro}\n${prepared.lines.join('\n')}`,
+        running.signal,
+      );
+    } finally {
+      if (this.running === running) this.running = null;
+    }
+    if (running.signal.aborted)
+      throw new ProblemError('Stopped', 'Nothing has changed.', 'cancelled');
+    if (prepared.revision !== this.revision) {
+      throw new ProblemError(
+        'Your changes were kept instead',
+        `You changed something while ${AGENT_LABEL[agent].name} was sorting, so its answer wasn’t used. Sort again when you’re ready.`,
+      );
+    }
+    const { choices } = this.current();
+    const result = applyAnswer(choices, prepared, reply);
+    if (prepared.mode === 'all' && this.isSorted(choices)) {
+      this.proposal = result.choices;
+    } else {
+      this.replace(result.choices);
+    }
+    return { snapshot: this.snapshot(), unclear: result.unclear };
+  }
+
+  cancel(): void {
+    this.running?.abort();
+    this.running = null;
+  }
+
+  /** Use the new suggestion, or keep what was there */
+  settle(use: boolean): Snapshot {
+    if (this.proposal && use) this.replace(this.proposal);
+    this.proposal = null;
+    return this.snapshot();
+  }
+
+  /** The address of a record in this quarter */
+  link(key: string): string | null {
+    return this.current().records.find((r) => r.key === key)?.url ?? null;
+  }
+
+  private current(): Opened {
+    if (!this.opened) throw new ProblemError('No log is open');
+    return this.opened;
+  }
+
+  private replace(choices: Choices): void {
+    const opened = this.current();
+    saveChoices(opened.person, opened.period, choices);
+    this.before = opened.choices;
+    opened.choices = choices;
+    this.revision += 1;
+  }
+
+  private isSorted(choices: Choices): boolean {
+    return Object.keys(choices.placed).length > 0;
+  }
+
+  private snapshot(): Snapshot {
+    const { person, period, periods, records, unreadable, choices } =
+      this.current();
+    const shown = this.proposal ?? choices ?? NO_CHOICES;
+    return {
+      people: this.people.map(({ id, name, note }) => ({ id, name, note })),
+      personId: person.id,
+      periods,
+      period: describeQuarter(period),
+      records: records.map(({ url, hidden, ...record }) => ({
+        ...record,
+        hasLink: url !== null,
+        status: hidden ? 'hidden' : isOff(record, shown.off) ? 'off' : 'in',
+        project: shown.placed[record.key],
+      })),
+      projects: shown.projects.map(({ id, name, about }) => ({
+        id,
+        name,
+        about,
+      })),
+      off: shown.off,
+      sorted: this.isSorted(shown),
+      proposal: this.proposal !== null,
+      canUndo: this.before !== null && this.proposal === null,
+      unreadable,
+      brokenProfiles: this.broken,
+      revision: this.revision,
+    };
+  }
+}

@@ -159,6 +159,8 @@ Fumadocs site in `documentation/`.
   `config.yaml`, tokens, environment variables and the workspace layout.
 - [Command reference](documentation/docs/tools/commands.md): every command and flag.
 - [MCP server](documentation/docs/tools/mcp-server.md): client setup and the available tools.
+- [Mac app](documentation/docs/tools/desktop.md): a first version, built from
+  source, that sorts a quarter of your log into projects.
 - [AI skills](documentation/docs/tools/skills.md): what each skill does and how
   skills find your data.
 - [Manager mode](documentation/docs/workflows/manager-mode.md): tracking reports;

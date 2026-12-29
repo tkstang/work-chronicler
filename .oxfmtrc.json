@@ -14,6 +14,8 @@
   "sortPackageJson": true,
   "ignorePatterns": [
     "dist",
+    "out",
+    "test-results",
     "coverage",
     "node_modules",
     "pnpm-lock.yaml",

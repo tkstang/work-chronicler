@@ -1,0 +1,37 @@
+/* The page itself. Everything inside it is styled with StyleX. */
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    font:
+      13px/1.4 -apple-system,
+      BlinkMacSystemFont,
+      system-ui,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    cursor: default;
+    user-select: none;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  ul {
+    list-style: none;
+  }
+}

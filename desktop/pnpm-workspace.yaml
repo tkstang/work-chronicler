@@ -1,0 +1,13 @@
+# The desktop app is its own pnpm install root, separate from the published
+# package at the repository root. Install from this directory.
+packages: []
+
+# Supply-chain hold, mirrored from the root: do not install versions
+# published in the last 24h.
+minimumReleaseAge: 1440
+
+# Lifecycle build-script allowlist: electron downloads its runtime. The
+# Windows installer that electron-builder brings along is not used.
+allowBuilds:
+  electron: true
+  electron-winstaller: false
