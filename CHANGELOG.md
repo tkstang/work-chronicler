@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Work Chronicler for Mac now has its own journal and clock icon in Finder and the Dock.
 - The MCP server marks every tool read-only (`readOnlyHint`,
   `destructiveHint`, `idempotentHint` and `openWorldHint` set, plus a
   `title`), and sends short server instructions. `search_messages` and
