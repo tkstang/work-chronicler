@@ -136,7 +136,7 @@ async function readOne(
     document: {
       title: m.title,
       mimeType: m.mime_type,
-      createdAt: m.created_time,
+      createdAt: new Date(m.created_time).toISOString(),
       owners,
       driveId: null,
       truncated,

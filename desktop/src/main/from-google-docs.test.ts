@@ -99,6 +99,10 @@ it('checks the owner, file, type and UTC quarter before requesting text, even ac
 });
 
 it('preserves the stored excerpt, marks ownership without authorship and updates the same Doc only when changed', async () => {
+  link.metadata = async () => ({
+    ...meta(id),
+    created_time: '2026-06-12T02:00:00+02:00',
+  });
   const first = 'See https://github.com/acorn/shop/pull/14';
   link.text = vi.fn(async () => ({
     documentId: id,
@@ -117,7 +121,11 @@ it('preserves the stored excerpt, marks ownership without authorship and updates
         tickets: ['BILL-13'],
         pullRequests: ['https://github.com/acorn/shop/pull/14'],
       },
-      document: { owners: [account], truncated: true },
+      document: {
+        owners: [account],
+        createdAt: '2026-06-12T00:00:00.000Z',
+        truncated: true,
+      },
     },
   });
   await read();
