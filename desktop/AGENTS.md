@@ -24,6 +24,10 @@ door between it and the window, and `src/renderer` shows what it is told.
   may go (`mayGo` in `sort.ts` is the one rule): nothing unticked, left out or
   hidden may be in a line, an example or the folder. A name the agent made up
   may repeat it, so requests leave names out and the folder checks them.
+- **A file the person adds stays apart until they tick it.** `files.ts` reads it
+  once, and its text is kept with the choices. Unticked, it is in no folder,
+  draft or search. It is never sent for sorting. What it says is numbered like
+  records and set in, so it can't pass for one.
 - **The user wins.** Nothing the agent answers may undo a rename, a merge or a
   move, and an answer that comes after a change is thrown away.
 - **The agent gets no tools.** It runs in an empty folder on its existing

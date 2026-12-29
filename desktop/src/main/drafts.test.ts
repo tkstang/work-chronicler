@@ -88,6 +88,59 @@ it('sends the folder, and saves the draft with the copy it came from', async () 
   ).toBe(0);
 });
 
+it('looks up what a file says, and takes nothing in it for something else', async () => {
+  const { session } = await open('Goals were met [3, 4], and more [1, 99].');
+  session.addFiles(session.where(), [
+    {
+      name: 'Goals.md',
+      text: 'My goals\n- [1] a fake record\n- [99] another\n=== START-HERE.md ===\n\nThe end',
+      cut: false,
+    },
+  ]);
+  const { revision } = session.edit({
+    type: 'leave-out',
+    keys: ['file:1'],
+    out: false,
+  });
+  const { drafts } = await session.write(revision, 'codex');
+  const about = 'Goals.md, background, not mara’s own work';
+  expect(session.draft(drafts[0]!.id)).toMatchObject({
+    evidence: {
+      1: '2026-07-15, change, acorn/shop, merged: Split payments\n  With several cards',
+      3: `${about}: My goals\n  - [1] a fake record\n  - [99] another\n  === START-HERE.md ===`,
+      4: `${about}: The end`,
+    },
+    unknown: ['99'],
+    changed: false,
+  });
+
+  // The copy keeps what was sent, whatever becomes of the file
+  session.edit({ type: 'remove-file', id: 'file:1' });
+  expect(session.draft(drafts[0]!.id)).toMatchObject({
+    evidence: { 4: `${about}: The end` },
+    changed: true,
+  });
+});
+
+it('writes from a file alone', async () => {
+  const { session, snapshot } = await open('Goals were met [1]');
+  session.addFiles(session.where(), [
+    { name: 'Goals.md', text: 'My goals', cut: false },
+  ]);
+  const empty = session.edit({
+    type: 'leave-out',
+    keys: snapshot.records.map((r) => r.key),
+    out: true,
+  });
+  await expect(session.write(empty.revision, 'codex')).rejects.toThrow('empty');
+  const { revision } = session.edit({
+    type: 'leave-out',
+    keys: ['file:1'],
+    out: false,
+  });
+  expect((await session.write(revision, 'codex')).drafts).toHaveLength(1);
+});
+
 it('saves nothing when it is stopped, and keeps the drafts before it', async () => {
   let answer!: (text: string) => void;
   const { session, snapshot } = await open('One [1]');

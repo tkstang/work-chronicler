@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { ROUTINE } from '../shared/types';
+import { MARKS, ROUTINE } from '../shared/types';
 import type { Person } from './log';
 import { ProblemError } from './problem';
 
@@ -57,10 +57,25 @@ const ChoicesSchema = z.strictObject({
   /** What the person says they did, by project */
   said: z.record(z.string(), z.string()).default({}),
   questions: z.string().default(''),
+  /** Files the person added, as the text that was read then */
+  files: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        name: z.string(),
+        text: z.string(),
+        /** There was more than the app keeps */
+        cut: z.boolean(),
+        mark: z.enum(MARKS),
+        inFolder: z.boolean(),
+      }),
+    )
+    .default([]),
   /** What each record was like when the person last looked */
   seen: z.record(z.string(), z.string()).optional(),
 });
 export type Choices = z.infer<typeof ChoicesSchema>;
+export type AddedFile = Choices['files'][number];
 
 export const NO_CHOICES: Choices = {
   version: 1,
@@ -73,6 +88,7 @@ export const NO_CHOICES: Choices = {
   credit: {},
   said: {},
   questions: '',
+  files: [],
 };
 
 const fileFor = (person: Pick<Person, 'choicesDir'>, period: string) =>

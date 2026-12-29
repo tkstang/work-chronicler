@@ -10,10 +10,19 @@ import {
   type ViewRecord,
 } from '../shared/types';
 import { DraftView } from './DraftView';
+import { Files } from './Files';
 import type { Row } from './Projects';
 import { color } from './tokens.stylex';
 import { Button, Input, Link, TextArea } from './ui';
-import { count, day, kindWord, SOURCES, summarize } from './words';
+import {
+  count,
+  countBoth,
+  day,
+  kindWord,
+  markWords,
+  SOURCES,
+  summarize,
+} from './words';
 
 export type FolderView =
   | 'folder'
@@ -102,7 +111,9 @@ export function FolderNav({
   show: (view: FolderView) => void;
   snapshot: Snapshot;
 }) {
-  const inside = snapshot.records.filter((r) => r.inFolder).length;
+  const inside = [...snapshot.records, ...snapshot.files].filter(
+    (r) => r.inFolder,
+  ).length;
   const out = snapshot.records.filter(
     (r) => !r.inFolder && r.status !== 'hidden',
   ).length;
@@ -143,6 +154,7 @@ interface PaneProps {
   snapshot: Snapshot;
   rows: Row[];
   edit: (edit: Edit) => Promise<boolean>;
+  addFiles: () => Promise<void>;
   show: (view: FolderView) => void;
   choose: (id: string) => void;
   /** The questions as they have been typed */
@@ -178,6 +190,7 @@ function Overview({
   snapshot,
   rows,
   edit,
+  addFiles,
   show,
   choose,
   questions,
@@ -188,13 +201,15 @@ function Overview({
   const inside = snapshot.records.filter((r) => r.inFolder);
   const unnamed = rows.filter((r) => snapshot.unnamed.includes(r.id));
   const loose = rows.find((r) => r.id === 'none');
-  const mentions = new Set(snapshot.mentions.map((m) => m.key)).size;
+  const files = snapshot.files.filter((f) => f.inFolder);
+  const naming = new Set(snapshot.mentions.map((m) => m.key));
+  const filesNaming = files.filter((f) => naming.has(f.id)).length;
   const look = [
     snapshot.tooLong && (
       <Item
         key="long"
         title="This is too long for one request"
-        note="Leave out some projects, or save the folder for an agent that can open files."
+        note="Leave out some projects or files, or save the folder for an agent that can open files."
       />
     ),
     snapshot.fresh.length > 0 && (
@@ -226,10 +241,10 @@ function Overview({
         }
       />
     )),
-    mentions > 0 && (
+    naming.size > 0 && (
       <Item
         key="mentions"
-        title={`${count(mentions, 'record')} ${mentions === 1 ? 'names' : 'name'} something you left out`}
+        title={`${countBoth(naming.size - filesNaming, filesNaming)} ${naming.size === 1 ? 'names' : 'name'} something you left out`}
         note="Other wording can’t be found this way."
         action={<Link onClick={() => show('out')}>Look</Link>}
       />
@@ -254,9 +269,9 @@ function Overview({
     <>
       <h2 {...stylex.props(styles.h1)}>The folder your agent gets</h2>
       <p {...stylex.props(styles.dim)}>
-        {inside.length === 0
+        {inside.length + files.length === 0
           ? 'It’s empty. Tick a project on the left.'
-          : `${summarize(inside)}. Click a project to go through it.`}
+          : `${[summarize(inside), files.length > 0 && count(files.length, 'file')].filter(Boolean).join(', ')}. Click a project to go through it.`}
       </p>
       {look.length > 0 && (
         <section {...stylex.props(styles.part)}>
@@ -290,6 +305,13 @@ function Overview({
           </Button>
         )}
       </form>
+      <Files
+        snapshot={snapshot}
+        edit={edit}
+        addFiles={addFiles}
+        showSent={() => show('sent')}
+        disabled={disabled}
+      />
     </>
   );
 }
@@ -415,7 +437,10 @@ function LeftOut({ snapshot, rows, edit, disabled }: PaneProps) {
             {snapshot.mentions.map(({ key, of }) => (
               <Item
                 key={`${key} ${of}`}
-                title={records.get(key)?.title}
+                title={
+                  records.get(key)?.title ??
+                  snapshot.files.find((f) => f.id === key)?.name
+                }
                 note={`Names “${of}”`}
                 action={
                   <Button
@@ -503,7 +528,7 @@ function Gaps({ snapshot }: PaneProps) {
 /** More than this and nobody goes through them */
 const MAX_SHOWN = 200;
 
-function Find({ snapshot, rows, edit, choose, disabled }: PaneProps) {
+function Find({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
   const [words, setWords] = useState('');
   const [found, setFound] = useState<Found[]>([]);
   useEffect(() => {
@@ -519,7 +544,12 @@ function Find({ snapshot, rows, edit, choose, disabled }: PaneProps) {
   const rowOf = new Map(
     rows.flatMap((row) => row.records.map((r) => [r.key, row] as const)),
   );
-  const inside = found.filter((f) => records.get(f.key)?.inFolder);
+  const files = new Map(snapshot.files.map((f) => [f.id, f]));
+  // Only files that are in the folder are found
+  const inside = found.filter(
+    (f) => files.has(f.key) || records.get(f.key)?.inFolder,
+  );
+  const filesFound = found.filter((f) => files.has(f.key)).length;
   const typed = words.trim().length > 1;
   return (
     <>
@@ -537,7 +567,8 @@ function Find({ snapshot, rows, edit, choose, disabled }: PaneProps) {
       {typed && (
         <div {...stylex.props(styles.row)}>
           <p {...stylex.props(styles.grow)}>
-            {count(found.length, 'record')}, {inside.length} in the folder
+            {countBoth(found.length - filesFound, filesFound)}, {inside.length}{' '}
+            in the folder
           </p>
           {inside.length > 0 && (
             <Button
@@ -559,6 +590,16 @@ function Find({ snapshot, rows, edit, choose, disabled }: PaneProps) {
       )}
       <ul aria-label="Found">
         {found.slice(0, MAX_SHOWN).map(({ key, text }) => {
+          const file = files.get(key);
+          if (file)
+            return (
+              <Item
+                key={key}
+                title={text}
+                note={`In your file ${file.name}, ${markWords(file.mark, snapshot).replace('Background', 'background')}`}
+                action={<Link onClick={() => show('folder')}>Look</Link>}
+              />
+            );
           const record = records.get(key);
           const row = rowOf.get(key);
           if (!record || !row) return null;
