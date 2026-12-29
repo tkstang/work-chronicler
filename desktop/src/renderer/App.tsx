@@ -1,14 +1,17 @@
 import * as stylex from '@stylexjs/stylex';
 import { useCallback, useEffect, useState } from 'react';
 
-import type {
-  AgentName,
-  Agents,
-  Edit,
-  Problem,
-  Reply,
-  Snapshot,
+import {
+  AGENT_LABEL,
+  type AgentInfo,
+  type AgentName,
+  type Agents,
+  type Edit,
+  type Problem,
+  type Reply,
+  type Snapshot,
 } from '../shared/types';
+import { AgentPick, chosenAgent, Elapsed } from './Agent';
 import { FolderNav, FolderPane, type FolderView } from './FolderPane';
 import { Places } from './Places';
 import { ProjectPane } from './ProjectPane';
@@ -42,6 +45,7 @@ const styles = stylex.create({
     paddingInlineStart: '88px',
   },
   controls: {
+    flexWrap: 'wrap',
     WebkitAppRegion: 'no-drag',
     alignItems: 'center',
     display: 'flex',
@@ -106,6 +110,25 @@ const styles = stylex.create({
   },
 });
 
+/** What Write draft does with the folder, said before it's clicked */
+function about(
+  { words, gaps, fresh }: Snapshot,
+  agent: AgentInfo | undefined,
+): string {
+  const size = `About ${count(Math.max(100, Math.round(words / 100) * 100), 'word')}`;
+  if (fresh.length > 0)
+    return `${count(fresh.length, 'record')} ${fresh.length === 1 ? 'is' : 'are'} new or changed since you last looked.`;
+  if (!agent)
+    return `${size}. To write here, install Codex or Claude Code and sign in there. Or hand the folder to any other agent.`;
+  const { name, to } = AGENT_LABEL[agent.name];
+  return `${name} writes it on the account it’s signed in to. ${size} go to ${to}${gaps.length > 0 ? `, with ${count(gaps.length, 'gap')} named` : ''}.`;
+}
+
+const QUESTIONS = 'questions';
+/** What saving makes of it: a sentence is one line, questions keep theirs */
+const asSaved = (id: string, text: string) =>
+  (id === QUESTIONS ? text : text.replace(/\s+/g, ' ')).trim();
+
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -116,11 +139,17 @@ export function App() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [view, setView] = useState<FolderView>('folder');
   /** Went on without sorting */
-  const [asItIs, setAsItIs] = useState(false);
+  const [goneOn, setGoneOn] = useState(false);
   /** What became of the last Save or Copy */
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [running, setRunning] = useState(false);
+  /**
+   * What has been typed and not saved, by person, quarter and field. Kept
+   * here so that looking at something else doesn't lose it.
+   */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [renaming, setRenaming] = useState(false);
+  const [running, setRunning] = useState<'sort' | 'write' | null>(null);
 
   /** Show what came back: the new state, or why there is none */
   const take = useCallback((reply: Reply<Snapshot>) => {
@@ -162,15 +191,23 @@ export function App() {
   const edit = async (change: Edit) => {
     const reply = await window.chronicler.edit(change);
     if (reply.ok && change.type === 'merge') setChosen(change.into);
+    if (reply.ok && (change.type === 'say' || change.type === 'ask')) {
+      // It's saved, so what is saved is what counts from now on
+      const id = change.type === 'say' ? change.id : QUESTIONS;
+      const { personId, period } = reply.value;
+      setTyped(
+        ({ [`${personId} ${period.id} ${id}`]: _saved, ...rest }) => rest,
+      );
+    }
     take(reply);
     return reply.ok;
   };
   const sort = async (previewId: string, agent: AgentName) => {
-    setRunning(true);
+    setRunning('sort');
     setProblem(null);
     setNote(null);
     const reply = await window.chronicler.sort(previewId, agent);
-    setRunning(false);
+    setRunning(null);
     if (reply.ok) {
       setSnapshot(reply.value.snapshot);
       setChosen(null);
@@ -181,6 +218,25 @@ export function App() {
         );
       }
     } else if (reply.problem.kind !== 'cancelled') {
+      setProblem(reply.problem);
+    }
+  };
+
+  const write = async (agent: AgentName) => {
+    if (!snapshot) return;
+    setRunning('write');
+    setProblem(null);
+    setDone(null);
+    const reply = await window.chronicler.write(snapshot.revision, agent);
+    setRunning(null);
+    if (reply.ok) {
+      setSnapshot(reply.value);
+      setTab('projects');
+      setChosen(null);
+      setView('draft');
+    } else if (reply.problem.kind === 'cancelled') {
+      setDone('Stopped. No draft was saved.');
+    } else {
       setProblem(reply.problem);
     }
   };
@@ -210,6 +266,7 @@ export function App() {
 
   const { period } = snapshot;
   const rows = toRows(snapshot);
+  const asItIs = goneOn || snapshot.drafts.length > 0;
   const sorting =
     (!snapshot.sorted && !asItIs) || (tab === 'sorting' && !snapshot.proposal);
   const row = rows.find((r) => r.id === chosen);
@@ -217,6 +274,22 @@ export function App() {
     (r) => r.inFolder && r.project === undefined,
   ).length;
   const locked = busy || snapshot.proposal;
+  const field = (id: string) => `${snapshot.personId} ${period.id} ${id}`;
+  const type = (id: string, text: string) =>
+    setTyped((now) => ({ ...now, [field(id)]: text }));
+  /** Where there is something typed that isn't saved */
+  const unsaved = [
+    { id: QUESTIONS, name: 'Questions to answer', saved: snapshot.questions },
+    ...snapshot.projects.map(({ id, name }) => ({
+      id,
+      name,
+      saved: snapshot.said[id] ?? '',
+    })),
+  ].filter(({ id, saved }) => {
+    const text = typed[field(id)];
+    return text !== undefined && asSaved(id, text) !== saved;
+  });
+  const agent = chosenAgent(agents);
   const nothing = !snapshot.records.some((r) => r.inFolder);
   const handOver = async (how: 'save' | 'copy') => {
     const { revision } = snapshot;
@@ -237,11 +310,11 @@ export function App() {
             <HiddenLabel>Whose work</HiddenLabel>
             <Select
               value={snapshot.personId}
-              disabled={busy}
+              disabled={busy || running === 'write'}
               onChange={(e) => {
                 setChosen(null);
                 setView('folder');
-                setAsItIs(false);
+                setGoneOn(false);
                 void open(e.target.value);
               }}
             >
@@ -256,11 +329,11 @@ export function App() {
             <HiddenLabel>Which quarter</HiddenLabel>
             <Select
               value={period.id}
-              disabled={busy}
+              disabled={busy || running === 'write'}
               onChange={(e) => {
                 setChosen(null);
                 setView('folder');
-                setAsItIs(false);
+                setGoneOn(false);
                 void open(snapshot.personId, e.target.value);
               }}
             >
@@ -278,6 +351,7 @@ export function App() {
                   key={name}
                   type="button"
                   aria-current={tab === name}
+                  disabled={running === 'write'}
                   onClick={() => setTab(name)}
                   {...stylex.props(styles.tab, tab === name && styles.tabOn)}
                 >
@@ -291,14 +365,14 @@ export function App() {
         <div {...stylex.props(styles.controls)}>
           {snapshot.canUndo && (
             <Button
-              disabled={busy}
+              disabled={busy || running === 'write'}
               onClick={async () => take(await window.chronicler.undo())}
             >
               Undo
             </Button>
           )}
           <Button
-            disabled={busy || running}
+            disabled={busy || running !== null}
             onClick={() => open(snapshot.personId, period.id)}
           >
             Read the log again
@@ -358,7 +432,12 @@ export function App() {
       {!sorting && !snapshot.proposal && fresh > 0 && (
         <Notice
           actions={
-            <Button onClick={() => setTab('sorting')}>See what’s new</Button>
+            <Button
+              disabled={running === 'write'}
+              onClick={() => setTab('sorting')}
+            >
+              Sort them
+            </Button>
           }
         >
           {count(fresh, 'record')} {fresh === 1 ? 'isn’t' : 'aren’t'} sorted
@@ -380,7 +459,7 @@ export function App() {
             <Places
               snapshot={snapshot}
               edit={edit}
-              disabled={locked || running}
+              disabled={locked || running === 'sort'}
             />
           ) : (
             <Projects
@@ -405,12 +484,12 @@ export function App() {
               agents={agents}
               chooseAgent={chooseAgent}
               lookAgain={findAgents}
-              running={running}
+              running={running === 'sort'}
               sort={sort}
               cancel={() => window.chronicler.cancel()}
-              busy={busy}
+              busy={busy || running === 'write'}
               goOn={() => {
-                setAsItIs(true);
+                setGoneOn(true);
                 setTab('projects');
               }}
             />
@@ -427,12 +506,15 @@ export function App() {
               {row ? (
                 <ProjectPane
                   // An unfinished rename belongs to one person's quarter
-                  key={`${snapshot.personId} ${period.id} ${row.id} ${snapshot.said[row.id] ?? ''}`}
+                  key={field(row.id)}
                   row={row}
                   rows={rows}
                   edit={edit}
                   openLink={(key) => window.chronicler.openLink(key)}
-                  said={snapshot.said[row.id] ?? ''}
+                  said={typed[field(row.id)] ?? snapshot.said[row.id] ?? ''}
+                  type={(text) => type(row.id, text)}
+                  unsaved={unsaved.some(({ id }) => id === row.id)}
+                  renaming={setRenaming}
                   disabled={locked}
                 />
               ) : (
@@ -443,29 +525,82 @@ export function App() {
                   edit={edit}
                   show={setView}
                   choose={setChosen}
+                  questions={typed[field(QUESTIONS)] ?? snapshot.questions}
+                  typeQuestions={(text) => type(QUESTIONS, text)}
                   disabled={locked}
                 />
               )}
               <footer {...stylex.props(styles.foot)}>
-                <p {...stylex.props(styles.dim)}>
-                  {done ??
-                    `About ${count(Math.max(100, Math.round(snapshot.words / 100) * 100), 'word')}. It stays on this Mac until you hand it to an agent.`}
-                </p>
-                <div {...stylex.props(styles.controls)}>
-                  <Button
-                    primary
-                    disabled={locked || nothing}
-                    onClick={() => handOver('save')}
-                  >
-                    Save folder
-                  </Button>
-                  <Button
-                    disabled={locked || nothing}
-                    onClick={() => handOver('copy')}
-                  >
-                    Copy as one text
-                  </Button>
-                </div>
+                {running === 'write' && agent ? (
+                  <>
+                    <p>
+                      {AGENT_LABEL[agent.name].name} is writing. A full quarter
+                      takes a few minutes.
+                    </p>
+                    <div {...stylex.props(styles.controls)}>
+                      <Button onClick={() => window.chronicler.cancel()}>
+                        Stop
+                      </Button>
+                      <Elapsed />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p {...stylex.props(styles.dim)}>
+                      {renaming || unsaved.length > 0
+                        ? `Save what you typed${unsaved.length > 0 ? ` under “${unsaved.map(({ name }) => name).join('”, “')}”` : ''} first, or it won’t be in the draft.`
+                        : (done ?? about(snapshot, agent))}
+                    </p>
+                    <div {...stylex.props(styles.controls)}>
+                      {snapshot.fresh.length > 0 ? (
+                        <Button
+                          primary
+                          onClick={() => {
+                            setChosen(null);
+                            setView('new');
+                          }}
+                        >
+                          Look at what’s new
+                        </Button>
+                      ) : (
+                        agent && (
+                          <Button
+                            primary
+                            disabled={
+                              locked ||
+                              nothing ||
+                              renaming ||
+                              unsaved.length > 0 ||
+                              running !== null
+                            }
+                            onClick={() => write(agent.name)}
+                          >
+                            Write draft
+                          </Button>
+                        )
+                      )}
+                      {agents && (
+                        <AgentPick
+                          label="Who writes"
+                          agents={agents}
+                          choose={chooseAgent}
+                        />
+                      )}
+                      <Button
+                        disabled={locked || nothing}
+                        onClick={() => handOver('save')}
+                      >
+                        Save folder
+                      </Button>
+                      <Button
+                        disabled={locked || nothing}
+                        onClick={() => handOver('copy')}
+                      >
+                        Copy text
+                      </Button>
+                    </div>
+                  </>
+                )}
               </footer>
             </>
           )}

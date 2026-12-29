@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { type Credit, type Edit, ROUTINE, UNSORTED } from '../shared/types';
 import { HIDDEN, OUT, type Row } from './Projects';
@@ -67,6 +67,9 @@ export function ProjectPane({
   edit,
   openLink,
   said,
+  type,
+  unsaved,
+  renaming,
   disabled,
 }: {
   row: Row;
@@ -74,12 +77,20 @@ export function ProjectPane({
   /** Whether it was saved */
   edit: (edit: Edit) => Promise<boolean>;
   openLink: (key: string) => void;
-  /** What the person says they did here */
+  /** What the person says they did here, as they have typed it */
   said: string;
+  type: (text: string) => void;
+  unsaved: boolean;
+  /** Whether a new name has been typed and not saved */
+  renaming: (on: boolean) => void;
   disabled: boolean;
 }) {
   const [name, setName] = useState<string | null>(null);
-  const [words, setWords] = useState(said);
+  const renamed = name !== null && name.trim() !== row.name;
+  useEffect(() => {
+    renaming(renamed);
+    return () => renaming(false);
+  }, [renaming, renamed]);
   const projects = rows
     .filter((r) => r.isProject && r.id !== row.id)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -158,19 +169,19 @@ export function ProjectPane({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!disabled)
-                await edit({ type: 'say', id: row.id, text: words });
+                await edit({ type: 'say', id: row.id, text: said });
             }}
           >
             <div {...stylex.props(styles.field)}>
               <Input
                 aria-label="What you did, in a sentence"
                 placeholder="What you did, in a sentence (optional)"
-                value={words}
+                value={said}
                 maxLength={1000}
-                onChange={(e) => setWords(e.target.value)}
+                onChange={(e) => type(e.target.value)}
               />
             </div>
-            {words.trim() !== said && (
+            {unsaved && (
               <Button type="submit" disabled={disabled}>
                 Save
               </Button>

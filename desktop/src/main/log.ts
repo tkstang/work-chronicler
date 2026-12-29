@@ -41,6 +41,8 @@ export interface Person {
   workLog: string;
   /** Where this app keeps the person's choices, beside the log */
   choicesDir: string;
+  /** Where drafts go, beside the ones the skills write */
+  outputsDir: string;
   /** Somebody who reports to the person using the app */
   report: boolean;
   /** Reviews by anyone else are not this person's */
@@ -129,6 +131,12 @@ export function listPeople(): {
               report.id,
               'desktop',
             ),
+            outputsDir: join(
+              getProfileDir(profile),
+              'reports',
+              report.id,
+              'outputs',
+            ),
             report: true,
             github: report.github,
           });
@@ -141,6 +149,7 @@ export function listPeople(): {
           note: `Your own work, in ${profile}`,
           workLog: getOutputDirectory(config, getProfileConfigPath(profile)),
           choicesDir: join(getProfileDir(profile), 'desktop'),
+          outputsDir: join(getProfileDir(profile), 'outputs'),
           report: false,
           github: config.github.username || undefined,
         });

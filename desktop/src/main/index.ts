@@ -48,6 +48,8 @@ const EditSchema = z.discriminatedUnion('type', [
       .nullable(),
   }),
   z.strictObject({ type: z.literal('say'), id: Id, text: Id }),
+  z.strictObject({ type: z.literal('ask'), text: z.string().max(20_000) }),
+  z.strictObject({ type: z.literal('seen') }),
 ]);
 
 /** Answer the window, with a problem it can show instead of an exception */
@@ -138,6 +140,18 @@ if (!app.requestSingleInstanceLock()) {
   handle('save-folder', (revision) => saveFolder(Revision.parse(revision)));
   handle('copy-folder', (revision) => {
     clipboard.writeText(work.handOver(Revision.parse(revision)).text);
+    return null;
+  });
+  handle('write', (revision, agent) =>
+    work.write(Revision.parse(revision), Agent.parse(agent)),
+  );
+  handle('draft', (id) => work.draft(Id.parse(id)));
+  handle('copy-draft', (id) => {
+    clipboard.writeText(work.draftToCopy(Id.parse(id)));
+    return null;
+  });
+  handle('show-draft', (id) => {
+    shell.showItemInFolder(work.draftPath(Id.parse(id)));
     return null;
   });
   handle('agents', (choose) => agents(Agent.optional().parse(choose)));

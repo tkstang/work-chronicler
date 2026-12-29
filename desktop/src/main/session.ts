@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+
 import {
   AGENT_LABEL,
   type AgentName,
+  type Draft,
   type Edit,
   type FolderFile,
   type Found,
@@ -12,6 +15,15 @@ import {
   type SortResult,
 } from '../shared/types';
 import { type Choices, loadChoices, saveChoices } from './choices';
+import {
+  clearUnfinished,
+  draftPath,
+  draftRequest,
+  listDrafts,
+  readDraft,
+  saveDraft,
+  withoutReferences,
+} from './drafts';
 import {
   asOneText,
   buildFolder,
@@ -49,6 +61,26 @@ export type Ask = (
   text: string,
   signal: AbortSignal,
 ) => Promise<string>;
+
+/** Changes whenever what a record says does */
+const fingerprint = (record: LogRecord): string => {
+  const { kind, title, text, state, where, date } = record;
+  return createHash('sha256')
+    .update(JSON.stringify([kind, title, text, state, where, date]))
+    .digest('base64url')
+    .slice(0, 12);
+};
+
+const looksOf = (records: LogRecord[]) =>
+  Object.fromEntries(records.map((r) => [r.key, fingerprint(r)]));
+
+/**
+ * What the person has looked at. The first choice or request in a quarter is
+ * made with everything on show that may go by then. Whatever comes later, or
+ * is put back later, is new until they say they've looked.
+ */
+const looksBefore = ({ choices, records }: Opened): Choices['seen'] =>
+  choices.seen ?? looksOf(records.filter(mayGo(choices)));
 
 interface Opened {
   person: Person;
@@ -150,6 +182,7 @@ export class Session {
       );
     }
     const choices = loadChoices(person, period.id);
+    clearUnfinished(person);
     // Only now that everything could be read does it replace what is shown
     this.cancel();
     this.people = people;
@@ -308,6 +341,24 @@ export class Session {
             said,
           };
         }
+        case 'ask':
+          return {
+            ...choices,
+            questions: edit.text
+              .replace(/\r\n?/g, '\n')
+              .trim()
+              .slice(0, 10_000),
+          };
+        case 'seen':
+          // Only what is on show: something that is out now and comes back
+          // later still needs a look
+          return {
+            ...choices,
+            seen: {
+              ...choices.seen,
+              ...looksOf(records.filter(mayGo(choices))),
+            },
+          };
       }
     };
     const changed = change();
@@ -356,20 +407,10 @@ export class Session {
     if (this.running) throw new ProblemError('It’s already sorting');
     if (prepared.lines.length === 0)
       throw new ProblemError('There’s nothing to sort');
-    const running = new AbortController();
-    this.running = running;
-    let reply: string;
-    try {
-      reply = await this.ask(
-        agent,
-        `${prepared.intro}\n${prepared.lines.join('\n')}`,
-        running.signal,
-      );
-    } finally {
-      if (this.running === running) this.running = null;
-    }
-    if (running.signal.aborted)
-      throw new ProblemError('Stopped', 'Nothing has changed.', 'cancelled');
+    const reply = await this.run(
+      agent,
+      `${prepared.intro}\n${prepared.lines.join('\n')}`,
+    );
     if (prepared.revision !== this.revision) {
       throw new ProblemError(
         'Your changes were kept instead',
@@ -384,6 +425,28 @@ export class Session {
       this.replace(result.choices);
     }
     return { snapshot: this.snapshot(), unclear: result.unclear };
+  }
+
+  /** One request at a time. An answer that comes after Stop is dropped. */
+  private async run(agent: AgentName, text: string): Promise<string> {
+    const opened = this.current();
+    if (!opened.choices.seen) {
+      // Whatever becomes of the request, this is what the person had seen
+      const choices = { ...opened.choices, seen: looksBefore(opened) };
+      saveChoices(opened.person, opened.period, choices);
+      opened.choices = choices;
+    }
+    const running = new AbortController();
+    this.running = running;
+    let reply: string;
+    try {
+      reply = await this.ask(agent, text, running.signal);
+    } finally {
+      if (this.running === running) this.running = null;
+    }
+    if (running.signal.aborted)
+      throw new ProblemError('Stopped', 'Nothing has changed.', 'cancelled');
+    return reply;
   }
 
   cancel(): void {
@@ -437,6 +500,45 @@ export class Session {
     };
   }
 
+  /**
+   * Have an agent write a draft from a copy of the folder as it is now, and
+   * save both. Changes made while it writes don't touch that copy.
+   */
+  async write(revision: number, agent: AgentName): Promise<Snapshot> {
+    const { files } = this.handOver(revision);
+    const { person, period, records, choices } = this.current();
+    if (this.running) throw new ProblemError('It’s already busy');
+    if (!records.some(mayGo(choices)))
+      throw new ProblemError('The folder is empty');
+    if (this.fresh(choices).length > 0)
+      throw new ProblemError(
+        'There are records you haven’t looked at',
+        'Nothing was sent. Go through what’s new first.',
+      );
+    if (isTooLong(files))
+      throw new ProblemError(
+        'That’s too much for one draft',
+        'Leave out some projects, or save the folder and give it to an agent that can open files.',
+      );
+    const reply = await this.run(agent, draftRequest(files));
+    saveDraft(person, period, agent, files, reply);
+    return this.snapshot();
+  }
+
+  draft(id: string): Draft {
+    const { person, period } = this.current();
+    return readDraft(person, period, id, this.folder());
+  }
+
+  draftPath(id: string): string {
+    const { person, period } = this.current();
+    return draftPath(person, period, id);
+  }
+
+  draftToCopy(id: string): string {
+    return withoutReferences(this.draft(id).text);
+  }
+
   find(words: string): Found[] {
     return findRecords(this.current().records, words);
   }
@@ -466,6 +568,16 @@ export class Session {
     }
   }
 
+  /** Records that would go and that the person hasn't seen as they are now */
+  private fresh(choices: Choices): string[] {
+    const { seen } = choices;
+    if (!seen) return [];
+    return this.current()
+      .records.filter(mayGo(choices))
+      .filter((r) => seen[r.key] !== fingerprint(r))
+      .map((r) => r.key);
+  }
+
   private gaps(choices: Choices): string[] {
     const { log, records, period, unreadable } = this.current();
     return findGaps(log, records, choices, describeQuarter(period), unreadable);
@@ -473,9 +585,10 @@ export class Session {
 
   private replace(choices: Choices): void {
     const opened = this.current();
-    saveChoices(opened.person, opened.period, choices);
+    const kept = { ...choices, seen: choices.seen ?? looksBefore(opened) };
+    saveChoices(opened.person, opened.period, kept);
     this.before = opened.choices;
-    opened.choices = choices;
+    opened.choices = kept;
     this.revision += 1;
   }
 
@@ -522,6 +635,9 @@ export class Session {
       off: shown.off,
       rowsOut: shown.rowsOut,
       said: shown.said,
+      questions: shown.questions,
+      fresh: this.fresh(shown),
+      drafts: listDrafts(person, period),
       gaps: this.gaps(shown),
       mentions: findMentions(records, shown),
       unnamed: findUnnamed(records, shown),

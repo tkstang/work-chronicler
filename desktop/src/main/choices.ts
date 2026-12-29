@@ -56,6 +56,9 @@ const ChoicesSchema = z.strictObject({
     .default({}),
   /** What the person says they did, by project */
   said: z.record(z.string(), z.string()).default({}),
+  questions: z.string().default(''),
+  /** What each record was like when the person last looked */
+  seen: z.record(z.string(), z.string()).optional(),
 });
 export type Choices = z.infer<typeof ChoicesSchema>;
 
@@ -69,6 +72,7 @@ export const NO_CHOICES: Choices = {
   rowsOut: [ROUTINE],
   credit: {},
   said: {},
+  questions: '',
 };
 
 const fileFor = (person: Pick<Person, 'choicesDir'>, period: string) =>

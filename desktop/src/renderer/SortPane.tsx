@@ -9,8 +9,9 @@ import {
   type Problem,
   type SortMode,
 } from '../shared/types';
+import { AgentPick, chosenAgent, Elapsed } from './Agent';
 import { color } from './tokens.stylex';
-import { Button, Link, Select } from './ui';
+import { Button, Link } from './ui';
 import { count } from './words';
 
 const styles = stylex.create({
@@ -56,9 +57,6 @@ const styles = stylex.create({
   actions: { alignItems: 'center', display: 'flex', gap: '8px' },
 });
 
-const seconds = (n: number) =>
-  n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`;
-
 /** Exactly what the agent gets, and the button that sends it */
 export function SortPane({
   revision,
@@ -86,7 +84,6 @@ export function SortPane({
   const [mode, setMode] = useState<SortMode>('new');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     // What is being sent stays on show until the answer is in
@@ -102,18 +99,7 @@ export function SortPane({
     };
   }, [mode, revision, running]);
 
-  useEffect(() => {
-    if (!running) return undefined;
-    setElapsed(0);
-    const began = Date.now();
-    const timer = setInterval(
-      () => setElapsed(Math.floor((Date.now() - began) / 1000)),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [running]);
-
-  const agent = agents?.found.find((a) => a.name === agents.chosen);
+  const agent = chosenAgent(agents);
   const label = agent && AGENT_LABEL[agent.name];
   const lines = preview?.lines.length ?? 0;
 
@@ -197,7 +183,7 @@ export function SortPane({
                 {running ? (
                   <>
                     <Button onClick={cancel}>Stop</Button>
-                    <span>{seconds(elapsed)}</span>
+                    <Elapsed />
                   </>
                 ) : (
                   <Button
@@ -213,18 +199,12 @@ export function SortPane({
                     Leave it unsorted
                   </Button>
                 )}
-                {!running && agents && agents.found.length > 1 && (
-                  <Select
-                    aria-label="Who sorts"
-                    value={agent.name}
-                    onChange={(e) => chooseAgent(e.target.value as AgentName)}
-                  >
-                    {agents.found.map((a) => (
-                      <option key={a.name} value={a.name}>
-                        {AGENT_LABEL[a.name].name}
-                      </option>
-                    ))}
-                  </Select>
+                {!running && agents && (
+                  <AgentPick
+                    label="Who sorts"
+                    agents={agents}
+                    choose={chooseAgent}
+                  />
                 )}
               </div>
             </>

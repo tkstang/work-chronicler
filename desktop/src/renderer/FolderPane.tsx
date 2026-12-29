@@ -9,12 +9,20 @@ import {
   UNSORTED,
   type ViewRecord,
 } from '../shared/types';
+import { DraftView } from './DraftView';
 import type { Row } from './Projects';
 import { color } from './tokens.stylex';
-import { Button, Input, Link } from './ui';
+import { Button, Input, Link, TextArea } from './ui';
 import { count, day, kindWord, SOURCES, summarize } from './words';
 
-export type FolderView = 'folder' | 'sent' | 'out' | 'gaps' | 'find';
+export type FolderView =
+  | 'folder'
+  | 'sent'
+  | 'out'
+  | 'gaps'
+  | 'find'
+  | 'new'
+  | 'draft';
 
 const styles = stylex.create({
   nav: {
@@ -105,6 +113,14 @@ export function FolderNav({
     ['gaps', `Gaps ${n(snapshot.gaps.length)}`],
     ['find', 'Find'],
     ['sent', 'As sent'],
+    ...(snapshot.drafts.length > 0
+      ? [
+          ['draft', `Drafts ${n(snapshot.drafts.length)}`] as [
+            FolderView,
+            string,
+          ],
+        ]
+      : []),
   ];
   return (
     <nav aria-label="Folder" {...stylex.props(styles.nav)}>
@@ -129,6 +145,9 @@ interface PaneProps {
   edit: (edit: Edit) => Promise<boolean>;
   show: (view: FolderView) => void;
   choose: (id: string) => void;
+  /** The questions as they have been typed */
+  questions: string;
+  typeQuestions: (text: string) => void;
   disabled: boolean;
 }
 
@@ -143,11 +162,29 @@ export function FolderPane({
       {view === 'out' && <LeftOut {...props} />}
       {view === 'gaps' && <Gaps {...props} />}
       {view === 'find' && <Find {...props} />}
+      {view === 'new' && <New {...props} />}
+      {view === 'draft' && (
+        <DraftView
+          // A new draft is shown when it arrives
+          key={props.snapshot.drafts[0]?.id}
+          snapshot={props.snapshot}
+        />
+      )}
     </div>
   );
 }
 
-function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
+function Overview({
+  snapshot,
+  rows,
+  edit,
+  show,
+  choose,
+  questions,
+  typeQuestions,
+  disabled,
+}: PaneProps) {
+  const unsaved = questions.trim() !== snapshot.questions;
   const inside = snapshot.records.filter((r) => r.inFolder);
   const unnamed = rows.filter((r) => snapshot.unnamed.includes(r.id));
   const loose = rows.find((r) => r.id === 'none');
@@ -158,6 +195,14 @@ function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
         key="long"
         title="This is too long for one request"
         note="Leave out some projects, or save the folder for an agent that can open files."
+      />
+    ),
+    snapshot.fresh.length > 0 && (
+      <Item
+        key="new"
+        title={`${count(snapshot.fresh.length, 'record')} ${snapshot.fresh.length === 1 ? 'is' : 'are'} new or changed since you last looked`}
+        note="Go through them before a draft is written."
+        action={<Link onClick={() => show('new')}>Look</Link>}
       />
     ),
     ...unnamed.map((row) => (
@@ -219,6 +264,83 @@ function Overview({ snapshot, rows, edit, show, choose, disabled }: PaneProps) {
           <ul>{look}</ul>
         </section>
       )}
+      <form
+        {...stylex.props(styles.part)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void edit({ type: 'ask', text: questions });
+        }}
+      >
+        <h3 {...stylex.props(styles.h2)}>Questions to answer</h3>
+        <p {...stylex.props(styles.dim)}>
+          Optional. Paste the ones from your review form. Without them, the
+          draft follows the work.
+        </p>
+        <div {...stylex.props(styles.search)}>
+          <TextArea
+            aria-label="Questions to answer"
+            value={questions}
+            maxLength={10_000}
+            onChange={(e) => typeQuestions(e.target.value)}
+          />
+        </div>
+        {unsaved && (
+          <Button type="submit" disabled={disabled}>
+            Save questions
+          </Button>
+        )}
+      </form>
+    </>
+  );
+}
+
+function New({ snapshot, edit, show, disabled }: PaneProps) {
+  const fresh = new Set(snapshot.fresh);
+  return (
+    <>
+      <h2 {...stylex.props(styles.h1)}>New or changed since you last looked</h2>
+      {fresh.size === 0 ? (
+        <p {...stylex.props(styles.dim)}>Nothing.</p>
+      ) : (
+        <>
+          <p {...stylex.props(styles.dim)}>
+            Leave out what shouldn’t go, then say you’ve looked.
+          </p>
+          <div {...stylex.props(styles.part)}>
+            <Button
+              primary
+              disabled={disabled}
+              onClick={async () => {
+                if (await edit({ type: 'seen' })) show('folder');
+              }}
+            >
+              I’ve looked
+            </Button>
+          </div>
+        </>
+      )}
+      <ul>
+        {snapshot.records
+          .filter((r) => fresh.has(r.key))
+          .map((record) => (
+            <Item
+              key={record.key}
+              title={record.title}
+              note={about(record)}
+              action={
+                <Button
+                  aria-label={`Leave out “${record.title}”`}
+                  disabled={disabled}
+                  onClick={() =>
+                    edit({ type: 'leave-out', keys: [record.key], out: true })
+                  }
+                >
+                  Leave out
+                </Button>
+              }
+            />
+          ))}
+      </ul>
     </>
   );
 }

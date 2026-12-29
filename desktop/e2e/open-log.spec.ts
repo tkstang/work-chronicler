@@ -43,6 +43,11 @@ if (process.argv.includes('--version')) { setTimeout(() => { console.log(claude 
 const fs = require('node:fs');
 const text = fs.readFileSync(0, 'utf-8');
 fs.appendFileSync(process.env.HOME + (claude ? '/sent-claude' : '/sent'), text + '\\n=====\\n');
+const say = (answer) => setTimeout(() => {
+  if (claude) return console.log(JSON.stringify({ type: 'result', is_error: false, result: answer }));
+  for (const e of [{ type: 'turn.started' }, { type: 'item.completed', item: { type: 'agent_message', text: answer } }, { type: 'turn.completed' }]) console.log(JSON.stringify(e));
+}, 700);
+if (text.includes('Write it now')) return say('## What I did\\n\\nI led the checkout [1, 2].\\n\\n- Receipts print **once** [70], after three tries [3–5].\\n\\n## To check\\n\\nWhat [9999] shows.');
 const lines = text.split('\\n').filter((l) => /^\\d+ \\|/.test(l));
 const by = (re) => lines.filter((l) => re.test(l)).map((l) => parseInt(l, 10));
 const old = [...text.matchAll(/^(P\\d+) \\| (.+)$/gm)];
@@ -62,11 +67,14 @@ setTimeout(() => {
 let ws: Workspace;
 let home: string;
 let app: ElectronApplication;
+/** From every window that was opened */
+let errors: string[];
 
 const at = (day: number) =>
   new Date(Date.UTC(2026, 6, 1 + (day % 90), 12)).toISOString();
 
 test.beforeEach(() => {
+  errors = [];
   ws = makeWorkspace();
   home = mkdtempSync(join(tmpdir(), 'wc-desktop-home-'));
   mkdirSync(join(home, '.local/bin'), { recursive: true });
@@ -123,6 +131,10 @@ async function launch(colorScheme: 'light' | 'dark'): Promise<Page> {
     colorScheme,
   });
   const page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   await page.setViewportSize({ width: 1180, height: 780 });
   return page;
 }
@@ -131,10 +143,7 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`opens a log, sorts it and keeps a correction (${scheme})`, async () => {
     const shot = (name: string) =>
       page.screenshot({ path: test.info().outputPath(`${name}.png`) });
-    const errors: string[] = [];
     let page = await launch(scheme);
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
     // Everything, by where it came from, beside exactly what would be sent
     await expect(page.getByText('148 lines')).toBeVisible();
@@ -211,9 +220,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('leaves things out, finds them and hands the folder over', async () => {
   addChange(ws.mine, 500, 'Fix the checkout for Redwood', { date: at(40) });
-  const errors: string[] = [];
   const page = await launch('light');
-  page.on('pageerror', (error) => errors.push(error.message));
   const shot = (name: string) =>
     page.screenshot({ path: test.info().outputPath(`${name}.png`) });
   const folder = page.getByRole('region', { name: 'The folder' });
@@ -259,6 +266,13 @@ test('leaves things out, finds them and hands the folder over', async () => {
   await expect(
     page.getByRole('button', { name: 'Save', exact: true }),
   ).toBeHidden();
+  // Saved on one line, so extra spaces are nothing to save
+  await page
+    .getByLabel('What you did, in a sentence')
+    .fill('I led  the checkout');
+  await expect(
+    page.getByRole('button', { name: 'Save', exact: true }),
+  ).toBeHidden();
   await shot('3-project');
 
   await tab(/Left out/).click();
@@ -293,7 +307,7 @@ test('leaves things out, finds them and hands the folder over', async () => {
   expect(checkout).toContain('In mara’s own words: I led the checkout');
   expect(checkout).not.toContain('Redwood');
 
-  await page.getByRole('button', { name: 'Copy as one text' }).click();
+  await page.getByRole('button', { name: 'Copy text' }).click();
   await expect(page.getByText('Copied')).toBeVisible();
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toContain(checkout);
@@ -312,6 +326,89 @@ test('leaves things out, finds them and hands the folder over', async () => {
   await page.getByRole('button', { name: 'Save folder' }).click();
   await expect(page.getByText('Your saved filter has changed')).toBeVisible();
   expect(existsSync(join(home, 'mara Q3 2026 (3)'))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('writes a draft, and looks before it sends anything new', async () => {
+  let page = await launch('light');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const tab = (name: string | RegExp) =>
+    page
+      .getByRole('navigation', { name: 'Folder' })
+      .getByRole('button', { name });
+
+  await button('Leave it unsorted').click();
+  await page.getByLabel('Questions to answer').fill('Only for Mara');
+  await expect(button('Write draft')).toBeDisabled();
+  await page.getByLabel('Whose work').selectOption({ index: 1 });
+  await button('Leave it unsorted').click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue('');
+  await page.getByLabel('Whose work').selectOption({ index: 0 });
+  await button('Leave it unsorted').click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue(
+    'Only for Mara',
+  );
+  await page.getByLabel('Questions to answer').fill('What went well?');
+  // Looking at something else keeps what was typed, and it still has to be saved
+  await tab('As sent').click();
+  await expect(button('Write draft')).toBeDisabled();
+  await tab(/^Folder/).click();
+  await expect(page.getByLabel('Questions to answer')).toHaveValue(
+    'What went well?',
+  );
+  await button('Save questions').click();
+  await expect(button('Save questions')).toBeHidden();
+  // A line break is a change too
+  await page.getByLabel('Questions to answer').fill('What\nwent well?');
+  await expect(button('Write draft')).toBeDisabled();
+  await button('Save questions').click();
+  await expect(button('Save questions')).toBeHidden();
+  await button('Write draft').click();
+  await expect(button('What gets sorted')).toBeDisabled();
+  await expect(button('Undo')).toBeDisabled();
+  await button('Stop').click();
+  await expect(page.getByText('Stopped. No draft was saved.')).toBeVisible();
+  await expect(tab(/Drafts/)).toBeHidden();
+
+  await button('Write draft').click();
+  await expect(tab('Drafts 1')).toBeVisible();
+  await expect(page.getByText('[9999] isn’t in the folder.')).toBeVisible();
+  await expect(button('9999')).toBeDisabled();
+  await button('2').click();
+  await expect(page.locator('article')).toContainText(
+    'change, acorn/printer, merged: Test a late receipt, step 1',
+  );
+  await button('3–5').click();
+  for (const step of [
+    'the checkout, step 2',
+    'the checkout, step 3',
+    'a late receipt, step 2',
+  ])
+    await expect(page.locator('article')).toContainText(step);
+  await page.screenshot({ path: test.info().outputPath('1-draft.png') });
+  await button('Copy draft').click();
+  await expect(button('Copied')).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(
+    'I led the checkout.',
+  );
+
+  // Something comes in while the app is closed
+  await app.close();
+  addChange(ws.mine, 600, 'Brand new work', { date: at(50) });
+  page = await launch('light');
+  await expect(tab('Drafts 1')).toBeVisible();
+  await expect(button('Write draft')).toBeHidden();
+  await button('Look at what’s new').click();
+  await expect(page.getByText('Brand new work')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('2-new.png') });
+  await button('I’ve looked').click();
+  await button('Write draft').click();
+  await expect(tab('Drafts 2')).toBeVisible();
+  const sent = readFileSync(join(home, 'sent'), 'utf-8').split('=====\n');
+  expect(sent.filter((text) => text.includes('Brand new work'))).toHaveLength(
+    1,
+  );
   expect(errors).toEqual([]);
 });
 

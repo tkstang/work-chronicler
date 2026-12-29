@@ -66,6 +66,7 @@ const styles = stylex.create({
     paddingInline: '8px',
     userSelect: 'text',
   },
+  area: { height: '88px', paddingBlock: '6px', resize: 'vertical' },
   check: {
     ...FOCUS,
     accentColor: color.accent,
@@ -97,7 +98,7 @@ const styles = stylex.create({
   },
 });
 
-type Css<T extends 'button' | 'select' | 'input'> = Omit<
+type Css<T extends 'button' | 'select' | 'input' | 'textarea'> = Omit<
   ComponentProps<T>,
   'className' | 'style'
 >;
@@ -126,6 +127,10 @@ export const Select = ({
 
 export const Input = (props: Css<'input'>) => (
   <input {...props} {...stylex.props(styles.input)} />
+);
+
+export const TextArea = (props: Css<'textarea'>) => (
+  <textarea {...props} {...stylex.props(styles.input, styles.area)} />
 );
 
 export const Check = (props: Css<'input'>) => (

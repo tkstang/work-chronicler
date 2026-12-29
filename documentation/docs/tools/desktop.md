@@ -7,9 +7,9 @@ description: "A first Mac app that opens your work log, has your own Codex or Cl
 
 An early Mac app for looking at a work log without a terminal. It opens a log
 that the command line has made, sorts a quarter into projects and lets you put
-the result right. Then it puts the work you choose in a folder that any agent can
-write a self-review or a report's review from. It does not fetch work or start the
-writing itself yet, and there is no download: you build it from source.
+the result right. Then it puts the work you choose in a folder, and has your agent
+write a self-review or a report's review from it. It does not fetch work yet, and
+there is no download: you build it from source.
 
 ## Build and open it
 
@@ -45,7 +45,7 @@ session, and it uses your plan like any other request.
 
 Rename a project, merge it into another, or move a record. **Undo** takes back
 the last change. After a later fetch or import, choose **Read the log again**, then
-**See what's new** and **Sort into projects**: new records can join the projects you
+**Sort them** and **Sort into projects**: new records can join the projects you
 have.
 
 **Sort everything again** leaves alone what you renamed, merged, moved, described or left out, and
@@ -71,7 +71,23 @@ also describe your part in a project in a sentence, and the agent gets your word
 Your agent names projects after the records in them. Once one of those is left out, the
 folder calls the project by a number until you keep or change its name.
 
-## Hand it over
+## Write a draft
+
+Choose **Write draft**. Codex or Claude Code writes it in the background from exactly
+the folder you see, with the same limits as for sorting. Under **Questions to answer**
+you can paste the questions from your review form first, and save them.
+
+When it's done, click a number in the draft to read the record behind a claim. The app
+warns about numbers that aren't in the folder. It can't check that a record shows what
+the sentence says, so do that yourself. **Copy draft** copies the text without numbers.
+
+- **Something new:** if records came in or changed since you last looked, the app shows
+  them first, and writes nothing until you choose **I've looked**. Sorting shows its own
+  list of what it would send.
+- **Stop:** saves nothing, and leaves earlier drafts alone.
+- **Trying again:** always uses the folder as it is then.
+
+## Hand it to another agent
 
 **As sent** shows every file word for word. Long descriptions, messages and documents
 are cut short, more so in a full quarter, to fit in one request. If that isn't enough,
@@ -79,17 +95,20 @@ the app says so.
 
 - **Save folder** writes the files where you choose, for an agent that can open files.
   Point it at `START-HERE.md`.
-- **Copy as one text** copies everything for an agent that can't.
+- **Copy text** copies everything for an agent that can't.
 
 Both include a list of what the log does not have, so that the draft can say so.
 
 ## What leaves your Mac
 
-The app itself only sends something when you sort: one line per record,
-with its kind, repository or channel, date and title. For a message, the line has
-the first 120 characters. When projects exist already, a few titles from each go
-along as examples. It goes to the agent's provider: OpenAI for Codex,
-Anthropic for Claude Code.
+The app only sends something when you sort or write a draft. It goes to the agent's
+provider: OpenAI for Codex, Anthropic for Claude Code.
+
+- **Sorting** sends one line per record, with its kind, repository or channel, date and
+  title. For a message, the line has the first 120 characters. When projects exist
+  already, a few titles from each go along as examples.
+- **A draft** sends the folder, word for word as **As sent** shows it, with instructions
+  for writing.
 
 Unticking something keeps it out of every later request for that person and quarter,
 until you tick it again. A new quarter starts with everything ticked. It cannot take
@@ -100,8 +119,11 @@ those instructions aside.
 
 ## What it stores
 
-The app never changes the log. Your projects, corrections and what you left out are in a `desktop/`
-folder in the profile, or in the report's folder in a manager profile, with one
-file per quarter. With a saved [filter](link-analyze-filter.md), the app uses the
+The app never changes the log. Your projects, corrections and what you left out are in
+a `desktop/` folder in the profile, or in the report's folder in a manager profile, with
+one file per quarter. Drafts are beside it in `outputs/`, such as
+`self-review-2026-Q3-draft-1`. Each has `draft.md` and the exact folder it was made from.
+
+With a saved [filter](link-analyze-filter.md), the app uses the
 filtered records, as other commands do. It counts what the filter leaves out as
 hidden, and never sends it.
