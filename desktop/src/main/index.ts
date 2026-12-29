@@ -19,6 +19,7 @@ import { ProblemError } from './problem';
 import { Session } from './session';
 import { chooseAgent, chosenAgent } from './settings';
 import { Setup } from './setup';
+import { addChannel, readSlack, removeChannel } from './slack';
 import { createWindow, hardenSession } from './window';
 
 /** Reading is all it needs, for one account or for every one */
@@ -205,6 +206,25 @@ if (!app.requestSingleInstanceLock()) {
     await shell.openPath(getWorkspaceRoot());
     return null;
   });
+  handle('slack', (person) => readSlack(Id.parse(person)));
+  handle('add-channel', (person, channel) =>
+    addChannel(
+      Id.parse(person),
+      z
+        .strictObject({
+          link: Id,
+          name: Id,
+          reason: Id,
+          private: z.boolean(),
+          user: Id,
+          shared: z.boolean(),
+        })
+        .parse(channel),
+    ),
+  );
+  handle('remove-channel', (person, id) =>
+    removeChannel(Id.parse(person), Id.parse(id)),
+  );
 
   app.on('second-instance', () => {
     const [window] = BrowserWindow.getAllWindows();
