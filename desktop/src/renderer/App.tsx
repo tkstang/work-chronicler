@@ -22,7 +22,7 @@ import { Settings } from './Settings';
 import { SortPane } from './SortPane';
 import { color } from './tokens.stylex';
 import { Button, HiddenLabel, Link, Notice, Select } from './ui';
-import { count } from './words';
+import { count, inWords, SOURCES } from './words';
 
 const styles = stylex.create({
   app: {
@@ -155,8 +155,8 @@ export function App() {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [renaming, setRenaming] = useState(false);
   const [running, setRunning] = useState<'sort' | 'write' | null>(null);
-  /** Getting more work, instead of looking at what there is */
-  const [getting, setGetting] = useState(false);
+  /** Whose work to get more of, instead of looking at what there is */
+  const [getting, setGetting] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
 
   /** Show what came back: the new state, or why there is none */
@@ -173,6 +173,12 @@ export function App() {
       const reply = await window.chronicler.open(person, period);
       // A later one took over, and shows its own result
       if (!reply.ok && reply.problem.kind === 'cancelled') return;
+      if (!reply.ok && reply.problem.kind === 'no-log' && person) {
+        // Somebody whose log is still empty: the way to fill it
+        setGetting(person);
+        setBusy(false);
+        return;
+      }
       take(reply);
       // Nothing else ends it: one log is opened at a time
       setBusy(false);
@@ -250,21 +256,29 @@ export function App() {
   };
 
   /** A quarter has been read: show it, and say how that went */
-  const arrived = async (quarter: string, result: ReadResult) => {
-    setGetting(false);
+  const arrived = async (
+    quarter: string,
+    results: ReadResult[],
+    problems: Problem[],
+  ) => {
+    setGetting(null);
     setProblem(null);
     setChosen(null);
     setView('folder');
     setGoneOn(false);
-    await open(result.personId, quarter);
-    const { changes, reviews, missed, problems, filtered } = result;
+    await open(results[0]!.personId, quarter);
+    const missed = results.reduce((sum, result) => sum + result.missed, 0);
     setNote(
       [
-        `GitHub has ${count(changes, 'change')} and ${count(reviews, 'review')} for this quarter.`,
+        ...results.map(
+          ({ source, counts }) =>
+            `${SOURCES[source]} has ${inWords(counts) || 'nothing'} for this quarter.`,
+        ),
         missed > 0 &&
           `${missed} more couldn’t be read. Reading again may help.`,
-        ...problems,
-        filtered &&
+        ...results.flatMap((result) => result.problems),
+        ...problems.map(({ title, detail }) => `${title}. ${detail}`),
+        results.some(({ filtered }) => filtered) &&
           'Your saved filter hides what it hasn’t seen. Run “work-chronicler filter” again to change that.',
       ]
         .filter(Boolean)
@@ -281,13 +295,14 @@ export function App() {
         </div>
         {getting || starting ? (
           <GetWork
-            personId={snapshot?.personId}
+            key={getting}
+            personId={getting ?? undefined}
             period={snapshot?.period.id}
             done={arrived}
             back={
               snapshot
                 ? (changed) => {
-                    setGetting(false);
+                    setGetting(null);
                     if (changed)
                       void open(snapshot.personId, snapshot.period.id);
                   }
@@ -420,14 +435,12 @@ export function App() {
               Undo
             </Button>
           )}
-          {snapshot.personId.startsWith('own:') && (
-            <Button
-              disabled={locked || running !== null}
-              onClick={() => setGetting(true)}
-            >
-              Get more work
-            </Button>
-          )}
+          <Button
+            disabled={locked || running !== null}
+            onClick={() => setGetting(snapshot.personId)}
+          >
+            Get more work
+          </Button>
           <Button
             disabled={busy || running !== null}
             onClick={() => open(snapshot.personId, period.id)}

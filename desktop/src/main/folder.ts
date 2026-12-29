@@ -58,6 +58,7 @@ export function findGaps(
   choices: Choices,
   period: ReturnType<typeof describeQuarter>,
   unreadable: number,
+  report: boolean,
 ): string[] {
   const gaps: string[] = [];
   const visible = records.filter((r) => !r.hidden);
@@ -81,7 +82,11 @@ export function findGaps(
     !choices.off.includes('github') &&
     !visible.some((r) => r.kind === 'review')
   )
-    gaps.push(`Reviews given: none in the log for ${period.label}`);
+    gaps.push(
+      report
+        ? 'Reviews given: not read for somebody else’s log'
+        : `Reviews given: none in the log for ${period.label}`,
+    );
   if (unreadable > 0)
     gaps.push(
       `${unreadable} ${unreadable === 1 ? 'file' : 'files'} in the log couldn’t be read`,
